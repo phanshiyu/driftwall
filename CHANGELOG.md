@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-11-30
 
 - `driftwall studio` page: a map that zooms like a map. Layers and boundaries are tiles with a header and a miniature of their contents, named when there is room; zooming opens them into frames, then node cards, then a node's files, interface and packages. Arrows show for the selection and for problems, curves between tiles and routed lines between cards; focusing a boundary shows only the arrows that cross its border. Text never leaves its box, and an item too small for its name gets a label beside it. Plain wheel pans and ctrl or pinch zooms; fit and fly use the canvas left free by the panels. Canvas first, like a whiteboard: a floating toolbar (select, pan, node, boundary, arrow), double-click to add a node named inline, drag a rectangle to make a boundary, drag between boxes to connect, a toast with Undo after every change, no save button, `?` for the keyboard map, light and dark.
 - `driftwall studio` health: a pill says "Clean" or counts problems and warnings, and the Issues list explains each finding with one-click fixes that are ordinary undoable edits (allow an undeclared arrow, mark an unrealised one planned or remove it, raise a budget to its actual, allow a package). A command palette (⌘K) finds nodes, boundaries, arrows and actions. The inspector lists what an element uses and what uses it, its budgets as meters, and its layer rules in words. The page opens at once and shows a skeleton while the first scan runs.
