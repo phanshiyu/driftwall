@@ -112,6 +112,23 @@ impl<'s> WrittenPath<'s> {
         }
     }
 
+    /// This path read as a 2015 crate reads it: a leading `::`, and the first name of a `use`
+    /// path, stand for `crate::` unless `is_crate` says the name is a crate.
+    #[must_use]
+    pub fn rooted(mut self, is_crate: impl Fn(&str) -> bool) -> Self {
+        match self.segments.as_slice() {
+            [Segment::Extern, Segment::Name(name), ..] if !is_crate(name) => {
+                self.segments.remove(0);
+                self.segments.insert(0, Segment::Crate);
+            }
+            [Segment::Name(name), ..] if self.names_module && !is_crate(name) => {
+                self.segments.insert(0, Segment::Crate);
+            }
+            _ => {}
+        }
+        self
+    }
+
     /// This path, written relative to a module, as it reads from an inline module directly
     /// inside it: `self::a` becomes `super::a`, `super::a` becomes `super::super::a`, and a path
     /// that starts with `crate` or a name is unchanged.

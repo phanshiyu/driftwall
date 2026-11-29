@@ -27,6 +27,9 @@ pub struct Dependencies {
     /// Renamed dependency (`alpha = { package = "a-lib" }`): the name code imports to the package
     /// name, both written with `_` for `-`.
     pub renames: BTreeMap<String, String>,
+    /// Whether the crate is edition 2015: a `[package]` without `edition`, or with `"2015"`, own
+    /// or inherited from `[workspace.package]`. A manifest without `[package]` is not.
+    pub edition_2015: bool,
 }
 
 /// Maps each directory that holds a readable `Cargo.toml` to its dependency crates, reading from
@@ -49,9 +52,36 @@ pub fn cargo_dependencies(
         .filter_map(|dir| {
             let text = fs::read_to_string(root.join(&dir).join(MANIFEST_FILE)).ok()?;
             let manifest: Table = toml::from_str(&text).ok()?;
-            Some((dir, listed(&manifest)))
+            let mut found = listed(&manifest);
+            found.edition_2015 = edition(root, &dir, &manifest).is_some_and(|text| text == "2015");
+            Some((dir, found))
         })
         .collect()
+}
+
+/// The edition of the package `manifest` in `dir` declares, `2015` when it declares none, and
+/// `None` for a manifest with no `[package]`. `edition.workspace = true` reads
+/// `[workspace.package] edition` of the nearest manifest above `dir` that has a `[workspace]`.
+fn edition(root: &Path, dir: &Path, manifest: &Table) -> Option<String> {
+    let package = manifest.get("package")?.as_table()?;
+    let inherited = match package.get("edition") {
+        None => return Some("2015".to_owned()),
+        Some(toml::Value::String(text)) => return Some(text.clone()),
+        Some(value) => value.get("workspace").and_then(toml::Value::as_bool) == Some(true),
+    };
+    let workspace = dir
+        .ancestors()
+        .skip(1)
+        .filter_map(|above| fs::read_to_string(root.join(above).join(MANIFEST_FILE)).ok())
+        .filter_map(|text| toml::from_str::<Table>(&text).ok())
+        .find_map(|above| above.get("workspace")?.as_table().cloned());
+    let workspace = workspace.filter(|_| inherited)?;
+    let text = workspace.get("package")?.get("edition");
+    // why: a workspace that sets no edition leaves its members at Cargo's default.
+    text.map_or_else(
+        || Some("2015".to_owned()),
+        |value| value.as_str().map(str::to_owned),
+    )
 }
 
 /// The dependencies `manifest` lists.

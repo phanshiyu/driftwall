@@ -8,6 +8,7 @@ use crate::reading::imports::*;
 mod rust;
 mod rust_crates;
 mod rust_dogfood;
+mod rust_edition;
 mod rust_path;
 mod rust_symbols;
 mod rust_test_modules;

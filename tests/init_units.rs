@@ -268,7 +268,7 @@ fn js_with_engine() -> Files {
         ("engine/core/tests/it.rs", "fn t() {}\n"),
         (
             "engine/cli/Cargo.toml",
-            "[package]\nname = \"dz_cli\"\nversion = \"0.1.0\"\n",
+            "[package]\nname = \"dz_cli\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         ),
         (
             "engine/cli/src/main.rs",

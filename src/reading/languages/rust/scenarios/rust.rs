@@ -687,7 +687,7 @@ fn collect_follows_a_hyphenated_library_crate_from_a_binary() {
     };
     write(
         "Cargo.toml",
-        "[package]\nname = \"my-tool\"\nversion = \"0.1.0\"\n[[bin]]\nname = \"my-tool\"\npath = \"src/cli/main.rs\"\n",
+        "[package]\nname = \"my-tool\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[[bin]]\nname = \"my-tool\"\npath = \"src/cli/main.rs\"\n",
     );
     write("src/lib.rs", "pub mod lint;\n");
     write("src/lint/mod.rs", "pub fn run() {}\n");

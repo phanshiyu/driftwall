@@ -1910,6 +1910,18 @@ not an edge. A path that finds no module file falls back to the crate root file.
   extern crate `a_lib`, exactly like `a_lib::A`. The `::` is dropped and the first name is looked up
   only as a crate, never as a module of the file or as `crate::`: `::model::A` is not
   `crate::model::A`, even when the file declares `mod model;`.
+- **Edition 2015.** The edition of a crate is `[package] edition` of the nearest `Cargo.toml`;
+  `edition.workspace = true` reads `[workspace.package] edition` of the nearest manifest above it
+  that has a `[workspace]`, and a package with no edition, or a workspace that sets none, is 2015,
+  as Cargo defaults. A manifest without `[package]`, and a file with no manifest, are not 2015.
+  In a 2015 crate a `use` path (also in groups and `pub use`) whose first segment is not `crate`,
+  `self`, `super` or `::` is read as if `crate::` came first, and a leading `::` (in a `use` or in
+  any other path) is `crate::` too. The exception is a first name that is a dependency of the
+  manifest (renamed ones included), a library crate of the repository (a binary reaches its own
+  package's library through `extern crate`), or `std`, `core`, `alloc`: that is the extern crate,
+  as above.
+  Paths that are not `use` paths and have no leading `::` are unchanged: relative to the module
+  and through bindings. Re-exports are read the same way. Every other edition reads as above.
 - **Renamed dependencies.** `alpha = { path = "../a-lib", package = "a-lib" }` in the `[dependencies]`,
   `[dev-dependencies]`, `[build-dependencies]` or a `[target.<cfg>.*]` table of a `Cargo.toml` makes
   `alpha` the crate `a-lib` for the files that manifest governs (the nearest `Cargo.toml` at or

@@ -15,7 +15,7 @@ mod support {
         let files = [
             (
                 "Cargo.toml",
-                "[package]\nname = \"demo\"\nversion = \"0.0.0\"\n",
+                "[package]\nname = \"demo\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
             ),
             ("src/lib.rs", "mod ui;\nmod app;\n"),
             (

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::cargo::Dependencies;
+use super::module::WrittenPath;
 use super::path_modules::PathModules;
 
 /// The library crates, the placed modules and the declared dependencies of the repository.
@@ -37,5 +38,20 @@ impl Env<'_> {
             .manifest_of(importer)
             .and_then(|found| found.renames.get(name));
         self.crates.get(renamed.map_or(name, String::as_str))
+    }
+
+    /// `path` as it reads in `importer`: in a 2015 crate a `use` path starts at the crate root and
+    /// so does a leading `::`, unless the first name is a dependency, a library crate of the
+    /// repository (a binary reaches its own package's library through `extern crate`), or `std`,
+    /// `core` or `alloc`. Any other path is unchanged.
+    pub fn read<'s>(&self, path: WrittenPath<'s>, importer: &Path) -> WrittenPath<'s> {
+        match self.manifest_of(importer) {
+            Some(found) if found.edition_2015 => path.rooted(|name| {
+                matches!(name, "std" | "core" | "alloc")
+                    || found.names.contains(name)
+                    || self.crates.contains_key(name)
+            }),
+            _ => path,
+        }
     }
 }

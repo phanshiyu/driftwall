@@ -20,6 +20,8 @@
 //! importing file: a known repository file is an [`Embedded`](Resolution::Embedded) resolution that
 //! uses no symbol, and so is an asset a tag covers; anything else is skipped as a non-source embed.
 //!
+//! In a 2015-edition crate a `use` path and a leading `::` start at the crate root, see `Env::read`.
+//!
 //! An inline module with `use super::*;` also sees the names its parent module block binds.
 //!
 //! A `#[path = ".."]` module is placed at its file, see `path_modules`.
@@ -139,6 +141,7 @@ pub(super) fn through_bindings<'s>(
     files: &Files<'_>,
     env: &Env<'_>,
 ) -> WrittenPath<'s> {
+    let path = &env.read(path.clone(), importer);
     // why: `self::z::A` reads `z` in the file's own module, so a name the file bound is looked up like a leading one.
     let (skipped, name) = match (path.first_name(), path.self_name()) {
         (Some(name), _) => (1, name),
@@ -151,7 +154,7 @@ pub(super) fn through_bindings<'s>(
                 .target(importer, site, files, env)
                 .is_some_and(|(_, used)| used == Symbol::All) =>
         {
-            path.with_leading_replaced(skipped, &prefix)
+            path.with_leading_replaced(skipped, &env.read(prefix, importer))
         }
         _ => path.clone(),
     }
