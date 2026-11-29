@@ -1,6 +1,6 @@
 //! The SVG writer: one self-contained document from a [`Drawing`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::place::{METER_ROW, NODE_LINE, NODE_PAD_X, NODE_PAD_Y, TITLE_LINE, TITLE_PAD_Y, num};
@@ -45,6 +45,9 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--
 .m-stale{fill:var(--stale);stroke:var(--stale)}
 .m-open{fill:none;stroke-width:1.5}
 "#;
+
+/// Height of a line of notes under a title.
+const NOTE_LINE: f64 = 14.0;
 
 /// Escapes text for an XML attribute or text node.
 fn esc(text: &str) -> String {
@@ -112,6 +115,14 @@ fn marker_id(color: &str, open: bool) -> String {
 /// Writes `drawing` as an SVG document. Same drawing, same bytes.
 #[must_use]
 pub fn svg(drawing: &Drawing) -> String {
+    svg_with_notes(drawing, &BTreeMap::new())
+}
+
+/// The style of the notes under the title of a box, written only when there are notes.
+const NOTE_STYLE: &str = ".note{font-size:11px;fill:var(--muted)}\n";
+
+/// Like [`svg`], with lines of muted text under the title of the collapsed boxes named in `notes`.
+pub fn svg_with_notes(drawing: &Drawing, notes: &BTreeMap<String, Vec<String>>) -> String {
     let (w, h) = (fixed(drawing.width), fixed(drawing.height));
     let mut out = String::new();
     let _ = writeln!(
@@ -120,6 +131,9 @@ pub fn svg(drawing: &Drawing) -> String {
     );
     out.push_str("<title>architecture</title>\n<style>");
     out.push_str(STYLE);
+    if !notes.is_empty() {
+        out.push_str(NOTE_STYLE);
+    }
     out.push_str("</style>\n");
     defs(&mut out, drawing);
     let _ = writeln!(
@@ -137,7 +151,7 @@ pub fn svg(drawing: &Drawing) -> String {
         );
     }
     for container in &drawing.containers {
-        write_container(&mut out, container);
+        write_container(&mut out, container, notes.get(&container.id));
     }
     for edge in &drawing.edges {
         write_edge(&mut out, edge);
@@ -181,7 +195,7 @@ fn defs(out: &mut String, drawing: &Drawing) {
     out.push_str("</defs>\n");
 }
 
-fn write_container(out: &mut String, c: &Container) {
+fn write_container(out: &mut String, c: &Container, notes: Option<&Vec<String>>) {
     let class = if c.collapsed {
         "cont-box collapsed"
     } else {
@@ -196,7 +210,8 @@ fn write_container(out: &mut String, c: &Container) {
         w = fixed(c.w),
         h = fixed(c.h),
     );
-    let block = num(c.lines.len()) * TITLE_LINE;
+    let extra = notes.map_or(&[][..], Vec::as_slice);
+    let block = num(c.lines.len()) * TITLE_LINE + num(extra.len()) * NOTE_LINE;
     for (at, line) in c.lines.iter().enumerate() {
         let top = if c.collapsed {
             (c.h - block) / 2.0
@@ -214,6 +229,16 @@ fn write_container(out: &mut String, c: &Container) {
             r#"<text class="title" x="{}" y="{}" text-anchor="{anchor}">{}</text>"#,
             fixed(x),
             fixed(y),
+            esc(line)
+        );
+    }
+    let below = c.y + (c.h - block) / 2.0 + num(c.lines.len()) * TITLE_LINE;
+    for (at, line) in extra.iter().enumerate() {
+        let _ = write!(
+            out,
+            r#"<text class="note" x="{}" y="{}" text-anchor="middle">{}</text>"#,
+            fixed(c.x + c.w / 2.0),
+            fixed(below + num(at) * NOTE_LINE + 10.0),
             esc(line)
         );
     }

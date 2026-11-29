@@ -17,6 +17,8 @@ use serde::Serialize;
 
 use crate::contract::Contract;
 
+mod atlas;
+mod atlas_svg;
 mod bands;
 mod links;
 mod ortho;
@@ -26,6 +28,8 @@ mod svg;
 mod text;
 mod tree;
 
+pub use atlas::{Atlas, AtlasContainer, AtlasEdge, AtlasNode, Level, Summary, WorstMeter, atlas};
+pub use atlas_svg::atlas_svg;
 pub use svg::svg;
 
 /// What to draw besides the contract.
@@ -188,19 +192,23 @@ pub struct Drawing {
 /// How many times the orders of the columns are improved.
 const SWEEPS: usize = 4;
 
-/// Lays `contract` out. Pure and deterministic.
-#[must_use]
-pub fn layout(contract: &Contract, options: &DrawOptions) -> Drawing {
-    let tree = tree::Tree::build(contract, &options.collapsed);
-    let overlay = options.overlay.as_ref();
-    let links = links::build(contract, &tree, overlay);
-    let chains: Vec<&[String]> = contract
-        .rules
-        .order
-        .iter()
-        .map(|chain| chain.boundaries.as_slice())
-        .collect();
-    let mut levels = bands::Levels::new(&tree, &links, &chains);
+/// A contract placed: the tree, the arrows between what is drawn, and the geometry of every item.
+struct Arranged {
+    tree: tree::Tree,
+    links: Vec<links::Link>,
+    placed: place::Placed,
+    intrinsic: Vec<place::Intrinsic>,
+}
+
+/// Places `contract` with the boundaries of `collapsed` drawn as one box.
+fn arrange(
+    contract: &Contract,
+    collapsed: &BTreeSet<String>,
+    overlay: Option<&Overlay>,
+) -> Arranged {
+    let tree = tree::Tree::build(contract, collapsed);
+    let (links, _) = links::build(contract, &tree, overlay);
+    let mut levels = bands::Levels::new(&tree, &links, &chains(contract));
     let meters = |id: &str| {
         overlay
             .and_then(|o| o.nodes.get(id))
@@ -212,6 +220,34 @@ pub fn layout(contract: &Contract, options: &DrawOptions) -> Drawing {
         place::reorder(&tree, &mut levels, &links, &placed);
         placed = place::place(&tree, &levels, &intrinsic);
     }
+    Arranged {
+        tree,
+        links,
+        placed,
+        intrinsic,
+    }
+}
+
+/// The `%% order` chains of the contract.
+fn chains(contract: &Contract) -> Vec<&[String]> {
+    contract
+        .rules
+        .order
+        .iter()
+        .map(|chain| chain.boundaries.as_slice())
+        .collect()
+}
+
+/// Lays `contract` out. Pure and deterministic.
+#[must_use]
+pub fn layout(contract: &Contract, options: &DrawOptions) -> Drawing {
+    let overlay = options.overlay.as_ref();
+    let Arranged {
+        tree,
+        links,
+        placed,
+        intrinsic,
+    } = arrange(contract, &options.collapsed, overlay);
     let edges = route::route(&tree, &links, &placed);
     let (containers, nodes) = boxes(&tree, &placed, &intrinsic, overlay);
     Drawing {
@@ -220,7 +256,7 @@ pub fn layout(contract: &Contract, options: &DrawOptions) -> Drawing {
         containers,
         nodes,
         edges,
-        layers: layers(&tree, &placed, &chains),
+        layers: layers(&tree, &placed, &chains(contract)),
     }
 }
 

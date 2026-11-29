@@ -24,6 +24,10 @@ pub struct Link {
     pub status: String,
     /// Realised import sites, summed over the merged edges.
     pub count: usize,
+    /// How many edges were merged into it.
+    pub members: usize,
+    /// Whether the merged edges differ in kind.
+    pub mixed: bool,
 }
 
 /// How bad a status is, so a merged arrow shows the worst of its edges.
@@ -34,15 +38,16 @@ fn severity(status: &str) -> u8 {
         "stale" => 6,
         "planned-realized" => 5,
         "test-only" => 4,
-        "ok" => 3,
-        "planned" | "open" => 2,
+        "planned" | "open" => 3,
+        "ok" => 2,
         DECLARED => 0,
         _ => 1,
     }
 }
 
-/// Every arrow of the drawing, sorted by the ids of its two ends.
-pub fn build(contract: &Contract, tree: &Tree, overlay: Option<&Overlay>) -> Vec<Link> {
+/// Every arrow of the drawing, sorted by the ids of its two ends, and the import sites of the edges
+/// that have no arrow because both ends are in one box or one holds the other.
+pub fn build(contract: &Contract, tree: &Tree, overlay: Option<&Overlay>) -> (Vec<Link>, usize) {
     let mut declared: BTreeMap<(String, String), EdgeKind> = BTreeMap::new();
     for (Edge { from, to }, kind) in &contract.edges {
         declared.insert((from.to_string(), to.to_string()), *kind);
@@ -95,7 +100,8 @@ fn covered(contract: &Contract, from: &str, to: &str) -> bool {
 fn merge(
     tree: &Tree,
     entries: Vec<(String, String, Option<EdgeKind>, String, usize)>,
-) -> Vec<Link> {
+) -> (Vec<Link>, usize) {
+    let mut dropped = 0;
     let mut merged: BTreeMap<(usize, usize), Link> = BTreeMap::new();
     for (from, to, kind, status, count) in entries {
         let (Some(from), Some(to)) = (tree.index.get(&from), tree.index.get(&to)) else {
@@ -104,6 +110,7 @@ fn merge(
         let (from, to) = (tree.shown(*from), tree.shown(*to));
         // why: an arrow between a boundary and what it holds has no place to go on the page.
         if tree.within(from, to) || tree.within(to, from) {
+            dropped += count;
             continue;
         }
         let link = merged.entry((from, to)).or_insert_with(|| Link {
@@ -112,7 +119,11 @@ fn merge(
             kind,
             status: status.clone(),
             count: 0,
+            members: 0,
+            mixed: false,
         });
+        link.mixed |= link.members > 0 && link.kind != kind;
+        link.members += 1;
         link.count += count;
         link.kind = match (link.kind, kind) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -124,5 +135,5 @@ fn merge(
     }
     let mut links: Vec<Link> = merged.into_values().collect();
     links.sort_by(|a, b| (tree.id(a.from), tree.id(a.to)).cmp(&(tree.id(b.from), tree.id(b.to))));
-    links
+    (links, dropped)
 }

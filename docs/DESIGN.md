@@ -3466,6 +3466,33 @@ the corners of its path before they are rounded.
 
 `--format svg` does not take `--focus`, `--short-labels`, `--update` or `--check` (exit 2).
 
+#### Atlas (semantic zoom)
+
+`atlas(contract, overlay)` lays the contract out once and returns the data for a map that opens
+level by level. It is pure and deterministic, and `atlas_svg(atlas, level)` draws one level.
+
+- Fixed geometry. Every container and node is placed by the layout of a contract with nothing
+  collapsed, the same placement as `layout` without `--depth`, so a rect is the same at every level.
+  `containers` have `depth` (1 at the top level), `parent` and a `summary`; `nodes` have what a
+  `Drawing` node has, plus `parent` and `depth`; `layers` are as in a `Drawing`.
+- Levels. `levels` run from 0 to the depth of the deepest boundary. At level L the boundaries of
+  depth up to L are open. A boundary of depth L + 1 that is not inside a closed one is a closed tile,
+  one item drawn as its full rect. Level 0 has every top-level boundary as a tile and the top-level
+  nodes as themselves; the last level has everything open and its edges are those of `layout`.
+- Edges. At each level the arrows are those of `layout` with the closed tiles as collapsed
+  boundaries: every end (declared, overlay-undeclared and boundary edges) moves to the outermost
+  closed tile that holds it, edges inside one tile are dropped, and parallel edges between one pair
+  merge. The merged `count` is the sum, `members` the number of edges merged, `status` the worst of
+  denied, undeclared, stale, planned-realized, test-only, planned, ok, declared, and `kind` the common
+  kind, or `mixed`. A level's `internal` is the sum of the counts of the edges it drops, so `count`s
+  plus `internal` are the same at every level. The arrows are routed by the same orthogonal router
+  over the fixed rects, the obstacles being the closed tiles and the visible nodes.
+- Summary. `summary` is `nodes` (all depths inside the boundary), `findings` (summed from the
+  overlay) and `worst_meter`: the meter with the highest actual / limit ratio of any node inside, with
+  its node and name, the first by node id on a tie; a limit of 0 counts as 1.
+- SVG. `atlas_svg` uses the styles of `svg`; a closed tile is a filled box with its title, its node
+  and finding counts and its worst meter. No change to the SVG of `layout`.
+
 ### Grouped findings (text output)
 
 One bad edge used at twelve import sites is one problem, so the `lint` text output groups findings
