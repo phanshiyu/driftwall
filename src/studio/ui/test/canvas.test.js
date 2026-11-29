@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  arrowState, cellTitle, clipToRect, curveBetween, edgeLook, edgeWidth, ellipsize, footerPlan, frameCaption, healthOf, layoutHeader,
+  arrowState, cellTitle, clipToRect, crossingPlan, curveBetween, edgeLook, edgeWidth, ellipsize, footerPlan, frameCaption, healthOf, layoutHeader,
   layoutInline, miniatures, placeLabels, splitLabel, worse, wrapLines,
 } from "../layout.js";
-import { fitView, pinchView, wheelFactor, zoomAbout, zoomLimits } from "../geom.js";
+import { chooseLevel, COMFORT_OVER, COMFORT_PX, fitView, flyFrame, openScale, pinchView, wheelFactor, zoomAbout, zoomLimits } from "../geom.js";
 
 // every character is `size / 2` px wide, bold or not
 const measure = (text, size) => text.length * size * 0.5;
@@ -323,6 +323,64 @@ test("the zoom range is half the fit up to the smallest node filling 70 % of the
   const clamped = zoomAbout({ k: 1, x: 0, y: 0 }, 5, 0, 0, { min: 0.5, max: 2 });
   assert.equal(clamped.k, 2);
   assert.equal(zoomAbout({ k: 1, x: 0, y: 0 }, 0.01, 0, 0, { min: 0.5, max: 2 }).k, 0.5);
+});
+
+test("a header never lays text outside its box, at any size", () => {
+  for (let w = 20; w <= 600; w += 13) {
+    for (let h = 12; h <= 200; h += 11) {
+      const lay = layoutHeader({ title: "a-fairly-long-title", desc: "one description that is long enough to wrap onto several lines of text", w, h, measure, sizes: [15, 13, 12, 11], pad: w >= 200 ? 12 : 4, reserve: 0 });
+      const texts = [...(lay.title ? [{ ...lay.title, bold: true }] : []), ...lay.lines.map((l) => ({ ...l, size: lay.descSize }))];
+      for (const t of texts) {
+        assert.ok(t.x + measure(t.text, t.size) <= w + 1e-9, `${w}x${h}: "${t.text}" is wider than its box`);
+        assert.ok(t.baseline <= h, `${w}x${h}: "${t.text}" sits below its box`);
+      }
+    }
+  }
+});
+
+test("flying to an item frames it at 60 % of the visible area, never deeper than 1.6 times a comfortable card", () => {
+  const area = { x: 0, y: 60, w: 1000, h: 600 };
+  const node = flyFrame({ rect: { x: 400, y: 300, w: 200, h: 100 }, area, nodeW: 200 });
+  assert.equal(node.k, (COMFORT_OVER * COMFORT_PX) / 200, "a node is held at the comfort cap, not the 60 % frame");
+  assert.equal(node.x + 500 * node.k, 500, "centred horizontally in the area");
+  assert.equal(node.y + 350 * node.k, 360, "centred vertically in the visible area, below the bar");
+  const boundary = flyFrame({ rect: { x: 0, y: 0, w: 400, h: 300 }, area, nodeW: 100 });
+  assert.equal(boundary.k, Math.min((0.6 * 1000) / 400, (0.6 * 600) / 300), "60 % of the tighter dimension");
+  assert.ok(boundary.k * 400 <= 0.6 * 1000 + 1e-9 && boundary.k * 300 <= 0.6 * 600 + 1e-9);
+  const small = flyFrame({ rect: { x: 0, y: 0, w: 50, h: 50 }, area, nodeW: 50 });
+  assert.equal(small.k, 7.2, "60 % of the height binds before the cap of 8.96");
+  assert.equal(flyFrame({ rect: { x: 0, y: 0, w: 50, h: 50 }, area, nodeW: 0 }).k, 7.2, "no cap without a reference node");
+});
+
+test("a boundary wider than the area is fitted by width, and a tall one starts at the top", () => {
+  const area = { x: 0, y: 50, w: 400, h: 600 };
+  const wide = flyFrame({ rect: { x: 100, y: 0, w: 2000, h: 300 }, area, nodeW: 200, pad: 20 });
+  assert.equal(wide.k, 360 / 2000);
+  assert.equal(wide.x + 100 * wide.k, 20, "the left edge sits one pad in");
+  const tall = flyFrame({ rect: { x: 0, y: 500, w: 2000, h: 9000 }, area, nodeW: 200, pad: 20 });
+  assert.equal(tall.y + 500 * tall.k, 70, "the top edge sits one pad below the area top");
+});
+
+test("the open scale is where chooseLevel reaches the needed level", () => {
+  const containers = [{ depth: 1, w: 1000 }, { depth: 1, w: 600 }, { depth: 2, w: 400 }, { depth: 2, w: 300 }, { depth: 3, w: 100 }];
+  const k = openScale(containers, 2, 3, 300);
+  assert.ok(chooseLevel(containers, k, 3, 0, 300) >= 2);
+  assert.ok(chooseLevel(containers, k / 1.05, 3, 0, 300) < 2, "and not much deeper than that");
+  assert.ok(openScale(containers, 0, 3, 300) <= 0.05 + 1e-9, "level 0 needs no zoom");
+});
+
+test("a focused boundary keeps arrows that cross its border and merges those sharing a counterpart", () => {
+  const e = (from, to, extra = {}) => ({ from, to, count: 2, kind: "implemented", status: "implemented", ...extra });
+  const edges = [e("a", "b"), e("a", "x"), e("b", "x"), e("c", "x"), e("y", "a"), e("a", "z"), e("b", "c", { status: "undeclared" }), e("q", "r")];
+  const plan = crossingPlan(edges, [{ id: "box", ids: new Set(["a", "b", "c"]) }]);
+  assert.deepEqual([...plan.hide].sort(), ["a>b", "a>x", "b>x", "c>x"], "inside arrows and the three to x are hidden; the problem inside stays");
+  assert.deepEqual(plan.groups, [{ id: "box", other: "x", dir: "out", keys: ["a>x", "b>x", "c>x"], count: 6 }]);
+  assert.ok(!plan.hide.has("y>a") && !plan.hide.has("a>z") && !plan.hide.has("q>r"));
+  const kept = crossingPlan(edges, [{ id: "box", ids: new Set(["a", "b", "c"]) }], new Set(["a"]));
+  assert.ok(!kept.hide.has("a>b") && !kept.hide.has("a>x"), "a node focused on its own keeps its arrows");
+  const state = arrowState(e("a", "b"), "focus", { ids: new Set(["a", "b"]), selected: new Set(), hide: plan.hide });
+  assert.equal(state.vis, "hidden");
+  assert.equal(arrowState(e("b", "c", { status: "undeclared" }), "focus", { ids: new Set(["b", "c"]), selected: new Set(), hide: plan.hide }).vis, "strong");
 });
 
 test("a pinch follows the fingers 1:1 inside the zoom range", () => {

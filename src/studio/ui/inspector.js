@@ -330,8 +330,9 @@ function multiView(chosen) {
 }
 
 export function renderInspector() {
-  if (!store.state) return;
   const body = document.getElementById("inspector-body");
+  // why: after a review decision the page is replaced by the done screen while events still arrive.
+  if (!store.state || !body) return;
   const chosen = allSelected();
   const { sel } = store;
   const parts = chosen.length > 1 ? multiView(chosen) : !sel ? overview() : sel.kind === "node" ? nodeView(sel.id) : sel.kind === "container" ? containerView(sel.id) : edgeView(sel);

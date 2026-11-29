@@ -28,21 +28,28 @@ export function h(tag, props = {}, ...children) {
   return node;
 }
 
-let context = null;
-let family = "";
+let gauge = null;
 const widths = new Map();
 
-/** The width in px of `text` as the map draws it, measured on a canvas in the page's own font. */
+/**
+ * The width in px of `text` as the map draws it. It is measured on an SVG text element, which
+ * resolves the page's font stack exactly as the drawn labels do: a canvas does not resolve every
+ * system font keyword and measured narrower than the text rendered, so text ran out of its box.
+ */
 export function measure(text, size, bold = false) {
-  if (!context) {
-    context = document.createElement("canvas").getContext("2d");
-    family = getComputedStyle(document.body).getPropertyValue("--font").trim() || "sans-serif";
+  if (!gauge) {
+    const probe = svg("svg", { "aria-hidden": "true", style: "position:absolute;width:0;height:0;visibility:hidden;pointer-events:none" });
+    gauge = svg("text");
+    probe.append(gauge);
+    document.body.append(probe);
   }
   const key = `${bold ? 6 : 4}|${size}|${text}`;
   let width = widths.get(key);
   if (width === undefined) {
-    context.font = `${bold ? 600 : 400} ${size}px ${family}`;
-    width = context.measureText(text).width;
+    gauge.style.fontWeight = bold ? "600" : "400";
+    gauge.setAttribute("font-size", size);
+    gauge.textContent = text;
+    width = gauge.getComputedTextLength();
     if (widths.size > 4000) widths.clear();
     widths.set(key, width);
   }
@@ -60,9 +67,12 @@ function text(cls) {
 function put(node, spec, k, anchor = "start") {
   if (!spec) return void (node.style.display = "none");
   node.textContent = spec.text;
-  node.setAttribute("font-size", px(spec.size / k));
-  node.setAttribute("x", px(spec.x / k));
-  node.setAttribute("y", px(spec.baseline / k));
+  // why: sized in screen px and scaled into the world, the system font picks the optical size it was
+  // measured at; sized in world units its advances differ and the text outgrows its box.
+  node.setAttribute("transform", `scale(${Math.round(100000 / k) / 100000})`);
+  node.setAttribute("font-size", spec.size);
+  node.setAttribute("x", px(spec.x));
+  node.setAttribute("y", px(spec.baseline));
   node.setAttribute("text-anchor", anchor);
   node.style.display = "";
 }
@@ -78,6 +88,10 @@ function frame(item, kind, from) {
   const tg = svg("g", { class: `item-top ${kind}`, "data-id": item.id });
   const rect = svg("rect", { class: `box ${kind}-box`, width: item.w, height: item.h });
   g.append(rect);
+  // why: whatever a layout gets wrong, text is never drawn outside its own box.
+  const clip = svg("clipPath", { id: `clip-${(uid += 1)}` }, svg("rect", { width: item.w, height: item.h }));
+  tg.setAttribute("clip-path", `url(#${clip.id})`);
+  tg.append(clip);
   const rec = {
     g,
     tg,
@@ -168,7 +182,9 @@ function cellCard(m) {
   const box = svg("rect", { class: "cell", x: 0.5, y: 0.5 });
   const bar = svg("rect", { class: `cell-bar ${m.tone}`, x: 0.5, width: CELL_BAR, rx: 1 });
   const label = text("cell-ttl");
-  g.append(box, ...(m.tone === "ok" ? [] : [bar]), label);
+  const clip = svg("clipPath", { id: `clip-${(uid += 1)}` }, svg("rect", {}));
+  label.setAttribute("clip-path", `url(#${clip.id})`);
+  g.append(clip, box, ...(m.tone === "ok" ? [] : [bar]), label);
   return {
     g,
     set(x, y, w, h, k) {
@@ -177,6 +193,8 @@ function cellCard(m) {
       box.setAttribute("width", px(Math.max(0, w - 1)));
       box.setAttribute("height", px(Math.max(0, h - 1)));
       box.setAttribute("rx", px(r));
+      clip.firstChild.setAttribute("width", px(Math.max(0, w - 1)));
+      clip.firstChild.setAttribute("height", px(Math.max(0, h - 1)));
       bar.setAttribute("y", px(r + 0.5));
       bar.setAttribute("height", px(Math.max(0, h - 1 - 2 * r)));
       const t = cellTitle({ title: m.title, w, h, measure });

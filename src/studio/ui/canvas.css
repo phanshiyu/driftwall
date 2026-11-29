@@ -122,3 +122,4 @@ text { font-family: var(--font); fill: var(--ink); pointer-events: none; font-fe
 @media (prefers-reduced-motion: reduce) {
   .item, .item-top, .lvl { transition: none; }
 }
+.edge-g[data-agg] .hit { pointer-events: none; }

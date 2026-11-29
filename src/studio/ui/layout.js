@@ -316,6 +316,45 @@ export function edgeLook(edge) {
 
 export const edgeKey = (e) => `${e.from}>${e.to}`;
 
+export const MANY = 2;
+
+/**
+ * Which arrows a focused boundary shows. `inners` are `{ id, ids }`: the boundary and the drawn ids
+ * inside it; `keep` are ids focused on their own, whose arrows stay as they are. Arrows inside a
+ * boundary are hidden, and so are the members of `MANY` or more arrows that share an outside
+ * counterpart and a direction: each such set becomes one group. Problem arrows are never touched.
+ * Returns `{ hide, groups }`: the keys hidden and `{ id, other, dir, keys, count }` per group.
+ */
+export function crossingPlan(edges, inners, keep = new Set()) {
+  const hide = new Set();
+  const groups = [];
+  for (const { id, ids } of inners) {
+    const buckets = new Map();
+    for (const e of edges) {
+      const from = ids.has(e.from);
+      const to = ids.has(e.to);
+      if ((!from && !to) || keep.has(e.from) || keep.has(e.to) || edgeLook(e).problem) continue;
+      if (from && to) {
+        hide.add(edgeKey(e));
+        continue;
+      }
+      const dir = from ? "out" : "in";
+      const other = from ? e.to : e.from;
+      const at = `${other}|${dir}`;
+      if (!buckets.has(at)) buckets.set(at, { id, other, dir, keys: [], count: 0 });
+      const bucket = buckets.get(at);
+      bucket.keys.push(edgeKey(e));
+      bucket.count += e.count ?? 1;
+    }
+    for (const bucket of buckets.values()) {
+      if (bucket.keys.length < MANY) continue;
+      for (const key of bucket.keys) hide.add(key);
+      groups.push(bucket);
+    }
+  }
+  return { hide, groups };
+}
+
 /**
  * How an arrow is drawn under a visibility mode: `hidden`, `faint`, or `strong`, and in which
  * `dir` (`out`, `in` or `both`) it leaves the focus. `focus` is `{ ids, selected }`: the drawn ids
@@ -332,6 +371,7 @@ export function arrowState(edge, mode, focus) {
     dir = from && to ? "both" : from ? "out" : to ? "in" : null;
   }
   if (chosen) return { vis: "strong", dir: dir ?? "both", problem };
+  if (focus?.hide?.has(key) && !problem) return { vis: "hidden", dir: null, problem };
   if (mode === "none") return { vis: "hidden", dir: null, problem };
   if (dir) return { vis: "strong", dir, problem };
   if (problem) return { vis: "strong", dir: null, problem };

@@ -101,6 +101,8 @@ function issues() {
 }
 
 export function renderNavigator() {
+  // why: after a review decision the page is replaced by the done screen while events still arrive.
+  if (!store.state || !document.getElementById("nav-body")) return;
   const reviewing = Boolean(store.state.review);
   document.getElementById("tab-changes").hidden = !reviewing;
   if (!reviewing && tab === "changes") tab = "outline";

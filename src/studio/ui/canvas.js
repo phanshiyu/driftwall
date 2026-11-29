@@ -2,12 +2,12 @@
 
 import { allSelected, applyEdit, bus, nodeInfo, select, selectMany, store, undo } from "./api.js";
 import {
-  chooseLevel, deriveId, fitRect, fitView, LEVEL_PX, levelFor, rectOf, representative, visibleWorld, within, wheelFactor, zoomAbout, zoomLimits,
+  chooseLevel, deriveId, fitView, flyFrame, LEVEL_PX, levelFor, median, openScale, rectOf, representative, visibleWorld, within, wheelFactor, zoomAbout, zoomLimits,
 } from "./geom.js";
 import { attachGestures } from "./gestures.js";
 import { drawFrame, drawNode, drawTile, measure, svg } from "./items.js";
 import { describeEdge, drawEdge, edgeMembers, edgeShown, markers, sizeMarkers } from "./edges.js";
-import { anchorShifts, arrowState, curveBetween, edgeKey as arrowKey, placeLabels } from "./layout.js";
+import { anchorShifts, arrowState, crossingPlan, curveBetween, edgeKey as arrowKey, placeLabels } from "./layout.js";
 import { containerKey, edgeKey, nodeKey } from "./review.js";
 import { setTool } from "./tools.js";
 
@@ -36,6 +36,8 @@ let settleTimer = 0;
 let gestures = null;
 let lastTouch = 0;
 let tipTimer = 0;
+let tipSeq = 0;
+let pillId = 0;
 // why: while the person has not moved the view, a resize (a panel opening) fits the drawing again.
 let autoFit = false;
 let startedAt = 0;
@@ -52,12 +54,19 @@ export function currentView() {
  */
 function applyView(next, { now = false } = {}) {
   view = next;
+  hideTip();
   if (now) {
     cancelAnimationFrame(flushing);
     flush();
     return settle();
   }
   if (!flushing) flushing = requestAnimationFrame(flush);
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, 120);
+}
+
+/** Lays the text out again once the canvas stopped changing size: its visible rect decides the outside labels. */
+function relayout() {
   clearTimeout(settleTimer);
   settleTimer = setTimeout(settle, 120);
 }
@@ -146,7 +155,7 @@ function buildLayer(lvl, animate) {
     edgesLow.append(rec.g);
     pills.append(rec.pill);
   }
-  return { level: lvl, g, recs, edgesLow, edgesHigh, labels, named: new Map() };
+  return { level: lvl, g, recs, edgesLow, edgesHigh, labels, pills, aggs: [], named: new Map() };
 }
 
 function geometry(model, e, street, shift) {
@@ -174,7 +183,9 @@ function paintLabels() {
       const box = svg("rect", { width: p.w, height: p.h, rx: p.h / 2 });
       const label = svg("text", { x: p.w / 2, y: 12.6, "font-size": 11, "text-anchor": "middle" });
       label.textContent = p.text;
-      const g = svg("g", { class: "olabel", "data-for": id, transform: `translate(${fixed((p.x - view.x) / k)} ${fixed((p.y - view.y) / k)}) scale(${1 / k})` }, box, label);
+      const clip = svg("clipPath", { id: `olabel-${(pillId += 1)}` }, svg("rect", { width: p.w, height: p.h, rx: p.h / 2 }));
+      label.setAttribute("clip-path", `url(#${clip.id})`);
+      const g = svg("g", { class: "olabel", "data-for": id, transform: `translate(${fixed((p.x - view.x) / k)} ${fixed((p.y - view.y) / k)}) scale(${1 / k})` }, clip, box, label);
       layer.named.set(id, g);
       return g;
     }),
@@ -265,6 +276,7 @@ function paintSelection() {
   const previewing = preview && !chosen.some((c) => c.kind !== "edge" && c.id === preview);
   const list = previewing ? [{ kind: store.model.nodes.has(preview) ? "node" : "container", id: preview }] : chosen;
   const focus = list.length ? focusOf(list) : null;
+  const groups = focus ? planCrossings(list, focus) : [];
   const diff = store.diff;
   const model = store.model;
   const picked = new Set(chosen.filter((c) => c.kind === "edge").map((c) => `${c.from}>${c.to}`));
@@ -289,14 +301,54 @@ function paintSelection() {
     }
   }
   for (const rec of layer.recs) if (!rec.edge) layer.named.get(rec.id)?.classList.toggle("dim", rec.g.classList.contains("dim"));
+  paintGroups(groups);
   declutterPills();
-  for (const rec of layer.recs) if (rec.edge) rec.update(view.k);
+  for (const rec of [...layer.recs, ...layer.aggs]) if (rec.edge) rec.update(view.k);
+}
+
+/**
+ * A focused boundary shows the arrows that cross its border only; those sharing an outside
+ * counterpart are merged into one (see `crossingPlan`). Sets `focus.hide` and returns the merged
+ * arrows that can be drawn as curves between the two rects.
+ */
+function planCrossings(list, focus) {
+  const boxes = list.filter((s) => s.kind === "container").map((s) => ({ id: s.id, ids: focusIds(s) }));
+  if (!boxes.length) return [];
+  const keep = new Set(list.filter((s) => s.kind === "node").flatMap((s) => [...focusIds(s)]));
+  const plan = crossingPlan(layer.recs.filter((r) => r.edge).map((r) => r.edge), boxes, keep);
+  focus.hide = plan.hide;
+  const drawn = [];
+  for (const g of plan.groups) {
+    const a = rectOf(store.model, g.dir === "out" ? g.id : g.other);
+    const b = rectOf(store.model, g.dir === "out" ? g.other : g.id);
+    const curve = a && b && curveBetween(a, b, 0.1);
+    if (curve) drawn.push({ ...g, curve });
+    else for (const key of g.keys) plan.hide.delete(key);
+  }
+  return drawn;
+}
+
+/** Draws the merged arrows of a boundary focus in the top arrow layer, replacing the last ones. */
+function paintGroups(groups) {
+  for (const rec of layer.aggs) {
+    rec.g.remove();
+    rec.pill.remove();
+  }
+  layer.aggs = groups.map((g) => {
+    const edge = { from: g.dir === "out" ? g.id : g.other, to: g.dir === "out" ? g.other : g.id, kind: "implemented", status: "implemented", count: g.count, members: g.keys.length };
+    const rec = drawEdge(edge, { d: g.curve.d, mid: g.curve.mid, len: Math.hypot(g.curve.p1.x - g.curve.p0.x, g.curve.p1.y - g.curve.p0.y) });
+    rec.g.dataset.agg = "1";
+    rec.apply({ vis: "strong", dir: g.dir, problem: false }, {});
+    layer.edgesHigh.append(rec.g);
+    layer.pills.append(rec.pill);
+    return rec;
+  });
 }
 
 /** Keeps the count pills of the busiest arrows and drops those that would sit on top of one. */
 function declutterPills() {
   const kept = [];
-  const pills = layer.recs.filter((r) => r.edge && r.pillOn).sort((a, b) => b.edge.count - a.edge.count);
+  const pills = [...layer.recs, ...layer.aggs].filter((r) => r.edge && r.pillOn).sort((a, b) => b.edge.count - a.edge.count);
   for (const rec of pills) {
     const at = { x: rec.geo.mid.x * view.k, y: rec.geo.mid.y * view.k };
     // why: on a short arrow the pill would cover the line it labels.
@@ -381,24 +433,31 @@ function flyToSelection(sel, animate = true) {
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
   const rect = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-  const { top, bottom } = insets();
-  // why: bars and sheets cover the edges of the canvas; the element is centred in what is left.
-  const area = { w: box().w, h: Math.max(60, box().h - top - bottom) };
-  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(limits().max, 560 / rect.w) : 1.6);
-  target.y += top;
+  // why: the same visible rect as fit, so the bars and an open sheet never cover the item.
+  const nodeW = sel.kind === "node" ? rect.w : median([...model.nodes.values()].map((n) => n.w));
+  const target = flyFrame({ rect, area: visibleRect(), nodeW, pad: store.mobile ? 24 : 40 });
   const need = levelFor(model, sel.kind === "edge" ? sel.from : sel.id);
-  if (need > 0 && chooseLevel([...model.containers.values()], target.k, model.maxLevel, 0, levelPx()) < need) {
+  const containers = [...model.containers.values()];
+  if (need > 0 && chooseLevel(containers, target.k, model.maxLevel, 0, levelPx()) < need) {
     // why: a deep element must be reachable: zoom in until its level opens.
-    const wide = [...model.containers.values()].filter((c) => c.depth === need);
-    const least = Math.min(...wide.map((c) => c.w));
-    target.k = Math.max(target.k, (levelPx() * 1.2) / Math.max(1, least));
-    target.x = area.w / 2 - (rect.x + rect.w / 2) * target.k;
-    target.y = top + area.h / 2 - (rect.y + rect.h / 2) * target.k;
+    const area = visibleRect();
+    target.k = openScale(containers, need, model.maxLevel, levelPx());
+    // why: an item wider than the area after the zoom starts at its left edge, where its title is.
+    const pad = store.mobile ? 24 : 40;
+    target.x = rect.w * target.k > area.w - 2 * pad ? area.x + pad - rect.x * target.k : area.x + area.w / 2 - (rect.x + rect.w / 2) * target.k;
+    target.y = rect.h * target.k > area.h - 2 * pad ? area.y + pad - rect.y * target.k : area.y + area.h / 2 - (rect.y + rect.h / 2) * target.k;
   }
   go(target, animate);
 }
 
 /* ---- tooltips, handle, rubber band ---- */
+
+/** Hides the tooltip and drops any that is still being fetched. */
+function hideTip() {
+  tipSeq += 1;
+  clearTimeout(tipTimer);
+  if (tip) tip.hidden = true;
+}
 
 function showTip(lines, x, y) {
   tip.replaceChildren(
@@ -643,18 +702,19 @@ function tapAt(ev) {
   const edge = pickEdge(under);
   const item = pickItem(under);
   const pick = item && !item.frame ? item : (edge ?? item);
-  tip.hidden = true;
+  hideTip();
+  const seq = tipSeq;
   if (edge && (!item || item.frame)) {
     const rec = layer.recs.find((r) => r.g.dataset.from === edge.from && r.g.dataset.to === edge.to);
-    if (rec) describeEdge(store.model, level, rec.edge, [...layer.recs].some((r) => r.wantsInfo), (lines) => showTip(lines, ev.clientX, ev.clientY));
+    if (rec) describeEdge(store.model, level, rec.edge, [...layer.recs].some((r) => r.wantsInfo), (lines) => seq === tipSeq && showTip(lines, ev.clientX, ev.clientY));
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => (tip.hidden = true), 3500);
+    tipTimer = setTimeout(hideTip, 3500);
   }
   const labelled = item && layer.recs.find((r) => !r.edge && r.id === item.id)?.tip();
   if (labelled && !edge) {
     showTip(labelled, ev.clientX, ev.clientY);
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => (tip.hidden = true), 3500);
+    tipTimer = setTimeout(hideTip, 3500);
   }
   hover = pick && pick.kind !== "edge" && !pick.frame ? pick.id : null;
   hoverEdge = null;
@@ -719,12 +779,13 @@ function onHover(e) {
   if (edge) {
     const rec = layer.recs.find((r) => r.g === edge);
     const street = [...layer.recs].some((r) => r.wantsInfo);
-    describeEdge(store.model, level, rec.edge, street, (lines) => showTip(lines, e.clientX, e.clientY));
+    const seq = tipSeq;
+    describeEdge(store.model, level, rec.edge, street, (lines) => seq === tipSeq && showTip(lines, e.clientX, e.clientY));
   } else {
     const under = e.target.closest?.(".item");
     const labelled = under && layer.recs.find((r) => !r.edge && r.id === under.dataset.id)?.tip();
     if (labelled) showTip(labelled, e.clientX, e.clientY);
-    else tip.hidden = true;
+    else hideTip();
   }
   if (e.target.closest(".handle")) return;
   const next = item?.dataset.id ?? null;
@@ -893,7 +954,7 @@ export function initCanvas(element) {
   canvasSvg.addEventListener("pointermove", onHover);
   canvasSvg.addEventListener("pointerleave", (e) => {
     if (e.pointerType === "touch") return;
-    tip.hidden = true;
+    hideTip();
     hoverEdge = null;
     clearTimeout(previewTimer);
     preview = null;
@@ -947,6 +1008,7 @@ export function initCanvas(element) {
     for (const name of ["select", "hand", "node", "boundary", "arrow"]) root.classList.toggle(`tool-${name}`, tool === name);
   });
   bus.on("selection", ({ sel, fly }) => {
+    hideTip();
     for (const cb of selectors) cb(sel);
     if (lastTouch && sel?.kind === "node") hover = sel.id;
     else if (!sel && lastTouch) hover = null;
@@ -977,6 +1039,7 @@ export function initCanvas(element) {
   new ResizeObserver(() => {
     if (!store.model) return;
     if (autoFit) fit(performance.now() - startedAt > 1500);
-    else bus.emit("view", currentView());
+    else relayout();
   }).observe(root);
+  bus.on("insets", () => store.model && relayout());
 }

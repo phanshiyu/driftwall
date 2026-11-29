@@ -99,6 +99,39 @@ export function fitRect(rect, box, pad = 32, maxK = 1.4) {
   return { k, x: (box.w - rect.w * k) / 2 - rect.x * k, y: (box.h - rect.h * k) / 2 - rect.y * k };
 }
 
+export const FLY_SHARE = 0.6;
+export const COMFORT_PX = 280;
+export const COMFORT_OVER = 1.6;
+
+/**
+ * The view for flying to `rect` (world px) inside `area`, the part of the canvas nothing covers.
+ * The item takes `FLY_SHARE` of the area in its tighter dimension, so its neighbours stay in sight;
+ * one wider than the area is fitted by width, with `pad` px either side. The scale never passes the
+ * one at which a node card `nodeW` world px wide is `COMFORT_OVER` times its comfortable reading
+ * width. A fitted item taller than the area starts at the top of it.
+ */
+export function flyFrame({ rect, area, nodeW, pad = 24, share = FLY_SHARE }) {
+  const cap = nodeW > 0 ? (COMFORT_OVER * COMFORT_PX) / nodeW : Infinity;
+  const wide = rect.w > area.w;
+  const fitted = wide ? (area.w - 2 * pad) / rect.w : Math.min((share * area.w) / rect.w, (share * area.h) / rect.h);
+  const k = Math.max(MIN_K, Math.min(cap, fitted));
+  const x = area.x + area.w / 2 - (rect.x + rect.w / 2) * k;
+  const centred = area.y + area.h / 2 - (rect.y + rect.h / 2) * k;
+  const tall = rect.h * k > area.h - 2 * pad;
+  return { k, x, y: wide && tall ? area.y + pad - rect.y * k : centred };
+}
+
+/** The smallest scale at which `chooseLevel` reaches `need`, so that a deep item is drawn at all. */
+export function openScale(containers, need, maxLevel, openPx) {
+  let k = MIN_K;
+  for (let depth = 1; depth <= need; depth += 1) {
+    const mid = median(containers.filter((c) => c.depth === depth).map((c) => c.w));
+    if (mid > 0) k = Math.max(k, (openPx * (1 + HYSTERESIS)) / mid);
+  }
+  while (k < MAX_K && chooseLevel(containers, k, maxLevel, 0, openPx) < need) k *= 1.03;
+  return k;
+}
+
 /**
  * Fits the whole drawing into `box` minus the bars over it (`inset`), with a margin of `pad`. On a
  * desktop the toolbar floats over the top `clearTop` px; the drawing moves down into the slack
