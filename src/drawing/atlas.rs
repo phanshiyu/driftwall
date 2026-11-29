@@ -125,9 +125,22 @@ pub fn atlas(contract: &Contract, overlay: Option<&Overlay>) -> Atlas {
     let full = arrange(contract, &BTreeSet::new(), overlay);
     let (containers, nodes) = boxes(&full.tree, &full.placed, &full.intrinsic, overlay);
     let deepest = containers.iter().map(|c| c.depth).max().unwrap_or(0);
-    let levels = (0..=deepest)
-        .map(|level| one_level(contract, overlay, &full, level))
-        .collect();
+    // why: each level routes over the same fixed geometry and shares nothing, so they run side by side.
+    let levels = std::thread::scope(|scope| {
+        let mut running = Vec::new();
+        for level in 0..=deepest {
+            let full = &full;
+            running.push(scope.spawn(move || one_level(contract, overlay, full, level)));
+        }
+        running
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
     Atlas {
         width: full.placed.width,
         height: full.placed.height,

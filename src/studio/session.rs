@@ -132,11 +132,10 @@ impl Session {
             nodes: BTreeMap::new(),
             stamp,
         };
-        let text = session.text()?;
-        session.refresh(&text);
-        session.refresh_baseline()?;
+        // why: the first state is built here and kept, so the first request does not scan again.
+        let built = session.state();
         match (&session.good, &session.problem) {
-            (Some(_), _) => Ok(session),
+            (Some(_), _) => built.map(|_| session),
             (None, Some(Problem::Parse { line, message })) => {
                 Err(format!("line {line}: {message}"))
             }
@@ -192,9 +191,29 @@ impl Session {
         base.get(..CONTRACT_DIGITS) == version.get(..CONTRACT_DIGITS) && !base.is_empty()
     }
 
-    /// Scans `text`, keeping it as the state when it scans.
-    fn refresh(&mut self, text: &str) {
-        match self.compute(text) {
+    /// Scans `text`, keeping it as the state when it scans. In a review the baseline is linted
+    /// alongside, and with `resync` the code stamp is measured again against the contract just
+    /// written, so that write does not look like a change of the code.
+    fn refresh(&mut self, text: &str, resync: bool) -> Result<(), String> {
+        let (computed, baseline) = std::thread::scope(|scope| {
+            let stamp = &self.stamp;
+            let measuring = scope.spawn(move || {
+                if resync {
+                    stamp.remeasure();
+                }
+            });
+            let this = &*self;
+            let baseline = scope.spawn(move || this.baseline_now());
+            let computed = this.compute(text);
+            measuring
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            let baseline = baseline
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (computed, baseline)
+        });
+        match computed {
             Ok(computed) => {
                 self.good = Some(computed);
                 self.nodes.clear();
@@ -202,6 +221,10 @@ impl Session {
             }
             Err(problem) => self.problem = Some(problem),
         }
+        if let Some(baseline) = baseline? {
+            self.baseline = Some(baseline);
+        }
+        Ok(())
     }
 
     fn compute(&self, text: &str) -> Result<Computed, Problem> {
@@ -271,6 +294,10 @@ impl Session {
     /// # Errors
     /// The contract cannot be read or the state cannot be built.
     pub fn state(&mut self) -> Result<Value, String> {
+        self.state_after(false)
+    }
+
+    fn state_after(&mut self, resync: bool) -> Result<Value, String> {
         let text = self.text()?;
         let version = self.version_of(&text)?;
         if let Some(cached) = &self.cache
@@ -278,8 +305,10 @@ impl Session {
         {
             return Ok(cached.state.clone());
         }
-        self.refresh(&text);
-        self.refresh_baseline()?;
+        self.refresh(&text, resync)?;
+        // why: the stamp may have landed during the scan; the version kept is the one the page will poll.
+        self.stamp.settle();
+        let version = self.version_of(&text)?;
         let state = self.build(&text, &version)?;
         self.cache = Some(Cached {
             version,
@@ -288,30 +317,39 @@ impl Session {
         Ok(state)
     }
 
-    /// Lints the contract on disk again when its text is not the one the baseline is from.
-    fn refresh_baseline(&mut self) -> Result<(), String> {
+    /// The baseline when the contract on disk is not the text the one held is from; `None` when
+    /// it is current or there is no review.
+    fn baseline_now(&self) -> Result<Option<Baseline>, String> {
         if self.review.is_none() {
-            return Ok(());
+            return Ok(None);
         }
         let on_disk = self.on_disk()?;
         let of = on_disk.as_deref().map(|text| fnv(&[text.as_bytes()]));
         if self.baseline.as_ref().is_some_and(|known| known.of == of) {
-            return Ok(());
+            return Ok(None);
         }
         let findings = on_disk.and_then(|text| {
             lint::observe_source(&self.root, &self.options, &text)
                 .ok()
                 .map(|observation| findings(&observation))
         });
-        self.baseline = Some(Baseline { of, findings });
-        Ok(())
+        Ok(Some(Baseline { of, findings }))
     }
 
     fn build(&self, text: &str, version: &str) -> Result<Value, String> {
         let good = self.good.as_ref().ok_or("nothing has scanned")?;
-        let drawing = serde_json::to_value(self.drawing()?).map_err(|error| error.to_string())?;
-        let atlas = serde_json::to_value(drawing::atlas(&good.contract, Some(&good.overlay)))
-            .map_err(|error| error.to_string())?;
+        let (drawing, atlas) = std::thread::scope(|scope| {
+            let atlas = scope.spawn(|| {
+                serde_json::to_value(drawing::atlas(&good.contract, Some(&good.overlay)))
+                    .map_err(|error| error.to_string())
+            });
+            let drawing =
+                serde_json::to_value(self.drawing()?).map_err(|error| error.to_string())?;
+            let atlas = atlas
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+            Ok::<_, String>((drawing, atlas))
+        })?;
         let (parse_error, scan_error) = match &self.problem {
             Some(Problem::Parse { line, message }) => {
                 (json!({ "line": line, "message": message }), Value::Null)
@@ -387,7 +425,7 @@ impl Session {
         if new != text {
             self.store(&new)?;
         }
-        Ok(Edited::Done(self.state()?))
+        Ok(Edited::Done(self.state_after(new != text)?))
     }
 
     /// Makes `text` the contract: the proposal in a review, else the file.

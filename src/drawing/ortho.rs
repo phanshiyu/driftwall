@@ -8,7 +8,7 @@
 )]
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::BinaryHeap;
 
 /// Cost of one bend, in px of length.
 const BEND: f64 = 40.0;
@@ -85,10 +85,25 @@ pub struct Grid {
     /// Whether the segment from a point to the next one south is blocked.
     south_blocked: Vec<bool>,
     /// The targets of the arrows routed along a segment, by its first point and direction.
-    used: BTreeMap<(usize, bool), Vec<usize>>,
+    used: Vec<Vec<usize>>,
     /// The targets of the arrows that run straight through a point, by the point and whether the run
     /// is horizontal.
-    through: BTreeMap<(usize, bool), Vec<usize>>,
+    through: Vec<Vec<usize>>,
+    /// The search tables of the last route, kept so the next one only clears what it touched.
+    scratch: Scratch,
+}
+
+/// The tables of one search.
+#[derive(Default)]
+struct Scratch {
+    best: Vec<f64>,
+    from: Vec<usize>,
+    touched: Vec<usize>,
+}
+
+/// Where the targets of a segment or run are kept: two slots a point, one per orientation.
+const fn slot(point: usize, horizontal: bool) -> usize {
+    point * 2 + if horizontal { 1 } else { 0 }
 }
 
 /// Sorted, with values closer than `EPS` merged.
@@ -143,8 +158,13 @@ impl Grid {
             ys,
             east_blocked: vec![false; count],
             south_blocked: vec![false; count],
-            used: BTreeMap::new(),
-            through: BTreeMap::new(),
+            used: vec![Vec::new(); count * 2],
+            through: vec![Vec::new(); count * 2],
+            scratch: Scratch {
+                best: vec![f64::INFINITY; count * 4 + 1],
+                from: vec![usize::MAX; count * 4 + 1],
+                touched: Vec::new(),
+            },
         };
         for o in obstacles {
             grid.block(o);
@@ -207,8 +227,8 @@ impl Grid {
 
     /// What it costs to run straight through a point where an arrow to another target runs across.
     fn crossing(&self, point: usize, dir: Dir, target: usize) -> f64 {
-        let across = self.through.get(&(point, !dir.horizontal()));
-        if across.is_some_and(|targets| targets.iter().any(|other| *other != target)) {
+        let across = &self.through[slot(point, !dir.horizontal())];
+        if across.iter().any(|other| *other != target) {
             CROSSING
         } else {
             0.0
@@ -217,10 +237,13 @@ impl Grid {
 
     /// What a px costs along a segment for an arrow to `target`.
     fn factor(&self, key: (usize, bool), target: usize) -> f64 {
-        match self.used.get(&key) {
-            None => 1.0,
-            Some(targets) if targets.contains(&target) => SAME_TARGET,
-            Some(_) => OTHER_TARGET,
+        let targets = &self.used[slot(key.0, key.1)];
+        if targets.is_empty() {
+            1.0
+        } else if targets.contains(&target) {
+            SAME_TARGET
+        } else {
+            OTHER_TARGET
         }
     }
 
@@ -240,12 +263,20 @@ impl Grid {
         let (ei, ej) = (find(&self.xs, end.0)?, find(&self.ys, end.1)?);
         let states = nx * self.ys.len() * 4;
         let terminal = states;
-        let mut best = vec![f64::INFINITY; states + 1];
-        let mut from = vec![usize::MAX; states + 1];
+        let Scratch {
+            mut best,
+            mut from,
+            mut touched,
+        } = std::mem::take(&mut self.scratch);
+        for state in std::mem::take(&mut touched) {
+            best[state] = f64::INFINITY;
+            from[state] = usize::MAX;
+        }
         let index = |i: usize, j: usize, dir: Dir| (j * nx + i) * 4 + dir.index();
         let mut heap = BinaryHeap::new();
         let first = index(si, sj, heading);
         best[first] = 0.0;
+        touched.push(first);
         heap.push(Reverse(Entry {
             f: self.guess(si, sj, ei, ej),
             g: 0.0,
@@ -256,7 +287,13 @@ impl Grid {
                 continue;
             }
             if entry.state == terminal {
-                return Some(self.finish(&from, terminal, target));
+                let path = self.finish(&from, terminal, target);
+                self.scratch = Scratch {
+                    best,
+                    from,
+                    touched,
+                };
+                return Some(path);
             }
             let (point, dir) = (entry.state / 4, Dir::ALL[entry.state % 4]);
             let (i, j) = (point % nx, point / nx);
@@ -264,6 +301,7 @@ impl Grid {
                 let extra = if dir == arriving { 0.0 } else { BEND };
                 let total = entry.g + extra;
                 if total < best[terminal] {
+                    touched.push(terminal);
                     best[terminal] = total;
                     from[terminal] = entry.state;
                     heap.push(Reverse(Entry {
@@ -289,6 +327,7 @@ impl Grid {
                 let g = entry.g + length * self.factor(key, target) + bend;
                 let state = index(ni, nj, next);
                 if g < best[state] {
+                    touched.push(state);
                     best[state] = g;
                     from[state] = entry.state;
                     heap.push(Reverse(Entry {
@@ -299,6 +338,11 @@ impl Grid {
                 }
             }
         }
+        self.scratch = Scratch {
+            best,
+            from,
+            touched,
+        };
         None
     }
 
@@ -325,7 +369,7 @@ impl Grid {
             if let [(i, j), _] = pair
                 && let Some((_, _, key)) = self.step(*i, *j, Dir::ALL[state % 4])
             {
-                let targets = self.used.entry(key).or_default();
+                let targets = &mut self.used[slot(key.0, key.1)];
                 if !targets.contains(&target) {
                     targets.push(target);
                 }
@@ -336,10 +380,7 @@ impl Grid {
                 && now % 4 == next % 4
                 && at > 0
             {
-                let run = self
-                    .through
-                    .entry((now / 4, Dir::ALL[now % 4].horizontal()));
-                let targets = run.or_default();
+                let targets = &mut self.through[slot(now / 4, Dir::ALL[now % 4].horizontal())];
                 if !targets.contains(&target) {
                     targets.push(target);
                 }
