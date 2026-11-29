@@ -1,0 +1,102 @@
+/* driftwall studio design tokens: colour, type, space, radius and shadow. Light is the default;
+   dark follows the system, and `data-theme` on the root forces either. */
+:root {
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-15: 15px;
+  --fs-18: 18px;
+  --fs-22: 22px;
+  --fs-28: 28px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-3: 14px;
+
+  --surface: #f6f7f9;
+  --surface-raised: #ffffff;
+  --ink: #15171c;
+  --ink-2: #4f5562;
+  --ink-3: #868c99;
+  --line: #e4e6eb;
+  --line-strong: #c9cdd6;
+  --accent: #3a5bd9;
+  --accent-soft: rgba(58, 91, 217, 0.12);
+  --ok: #1a8f4c;
+  --warn: #b45309;
+  --bad: #d12a36;
+  --planned: #7c5cd6;
+  --test: #868c99;
+  --edge-in: #0e7490;
+  --edge-out: #3a5bd9;
+  --add: #1a8f4c;
+  --remove: #d12a36;
+  --change: #b45309;
+
+  --shadow-1: 0 1px 2px rgba(16, 20, 30, 0.06), 0 1px 1px rgba(16, 20, 30, 0.04);
+  --shadow-2: 0 8px 24px rgba(16, 20, 30, 0.12), 0 2px 6px rgba(16, 20, 30, 0.06);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --surface: #0e1013;
+  --surface-raised: #181b20;
+  --ink: #eceef2;
+  --ink-2: #a3a9b5;
+  --ink-3: #6c727f;
+  --line: #262a31;
+  --line-strong: #383e48;
+  --accent: #8aa0f5;
+  --accent-soft: rgba(138, 160, 245, 0.16);
+  --ok: #4cc38a;
+  --warn: #f0b429;
+  --bad: #ff6b72;
+  --planned: #b3a1f5;
+  --test: #6c727f;
+  --edge-in: #5fd0e8;
+  --edge-out: #8aa0f5;
+  --add: #4cc38a;
+  --remove: #ff6b72;
+  --change: #f0b429;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #0e1013;
+    --surface-raised: #181b20;
+    --ink: #eceef2;
+    --ink-2: #a3a9b5;
+    --ink-3: #6c727f;
+    --line: #262a31;
+    --line-strong: #383e48;
+    --accent: #8aa0f5;
+    --accent-soft: rgba(138, 160, 245, 0.16);
+    --ok: #4cc38a;
+    --warn: #f0b429;
+    --bad: #ff6b72;
+    --planned: #b3a1f5;
+    --test: #6c727f;
+    --edge-in: #5fd0e8;
+    --edge-out: #8aa0f5;
+    --add: #4cc38a;
+    --remove: #ff6b72;
+    --change: #f0b429;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+    color-scheme: dark;
+  }
+}

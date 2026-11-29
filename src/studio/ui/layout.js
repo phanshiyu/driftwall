@@ -1,0 +1,275 @@
+// Pure layout of the map: label split and fit, health, arrow geometry and which arrows to draw.
+// Sizes here are screen px; `measure(text, size, bold)` returns the width of text in px, so the
+// helpers run the same in the browser (canvas measureText) and in tests (a fixed width per char).
+
+const ELLIPSIS = "…";
+
+/** `cli: args and flags` is the title `cli` and the description `args and flags`. */
+export function splitLabel(label) {
+  const text = (label ?? "").replace(/\s+/g, " ").trim();
+  const at = text.indexOf(": ");
+  if (at < 0) return { title: text, desc: "" };
+  return { title: text.slice(0, at).trim(), desc: text.slice(at + 2).trim() };
+}
+
+/** `text` cut to the most characters that fit `width` with a trailing ellipsis; `chars` counts the kept ones. */
+export function ellipsize(text, width, measure, size, bold = false) {
+  if (measure(text, size, bold) <= width) return { text, cut: false, chars: text.length };
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (measure(text.slice(0, mid).trimEnd() + ELLIPSIS, size, bold) <= width) lo = mid;
+    else hi = mid - 1;
+  }
+  return { text: lo ? text.slice(0, lo).trimEnd() + ELLIPSIS : "", cut: true, chars: lo };
+}
+
+/** Greedy word wrap into at most `maxLines` lines; whatever does not fit ends the last line with an ellipsis. */
+export function wrapLines(text, width, maxLines, measure, size) {
+  const words = text.split(" ").filter(Boolean);
+  const lines = [];
+  const starts = [];
+  let i = 0;
+  let cut = false;
+  while (i < words.length && lines.length < maxLines) {
+    starts.push(i);
+    let line = words[i];
+    i += 1;
+    if (measure(line, size) > width) {
+      lines.push(ellipsize(line, width, measure, size).text);
+      cut = true;
+      continue;
+    }
+    while (i < words.length && measure(`${line} ${words[i]}`, size) <= width) {
+      line += ` ${words[i]}`;
+      i += 1;
+    }
+    lines.push(line);
+  }
+  if (i < words.length && lines.length) {
+    lines[lines.length - 1] = ellipsize(words.slice(starts[starts.length - 1]).join(" "), width, measure, size).text;
+    cut = true;
+  }
+  return { lines, cut };
+}
+
+const lineOf = (size) => Math.round(size * 1.3);
+
+/**
+ * Title and description inside a box of `w` x `h` px, top-left aligned, never outside it.
+ * The title takes the first of `sizes` (largest first) that fits whole, else the smallest the height
+ * allows, ellipsized; if fewer than 3 characters survive it is hidden. The description follows in at
+ * most `maxLines` lines of whatever height is left above `reserve`. `tooltip` says that something was
+ * cut or hidden, so the full label belongs in a tooltip.
+ */
+export function layoutHeader({ title, desc = "", w, h, measure, sizes = [13], descSize = 12, maxLines = 2, pad = 12, padY = pad, reserve = 0, reserveRight = 0, descLimit = Infinity }) {
+  const out = { title: null, lines: [], descSize, tooltip: false, bottom: 0 };
+  const inner = w - 2 * pad - reserveRight;
+  const room = h - padY - reserve;
+  const fitting = sizes.filter((s) => lineOf(s) <= room);
+  if (!title || inner < 8 || !fitting.length) {
+    out.tooltip = Boolean(title || desc);
+    return out;
+  }
+  let size = fitting.find((s) => measure(title, s, true) <= inner);
+  let text = title;
+  if (!size) {
+    size = fitting[fitting.length - 1];
+    const cut = ellipsize(title, inner, measure, size, true);
+    if (cut.chars < 3 && title.length >= 3) {
+      out.tooltip = true;
+      return out;
+    }
+    text = cut.text;
+    out.tooltip = cut.cut;
+  }
+  const top = padY;
+  out.title = { text, size, x: pad, baseline: top + lineOf(size) / 2 + size * 0.35 };
+  out.bottom = top + lineOf(size);
+  out.descSize = size >= 13 ? descSize : Math.min(descSize, 11);
+  if (!desc) return out;
+  const step = lineOf(out.descSize) + 1;
+  const free = Math.floor((Math.min(h - reserve, descLimit) - padY - out.bottom - 2) / step);
+  const count = Math.min(maxLines, free);
+  if (count < 1) {
+    out.tooltip = true;
+    return out;
+  }
+  const wrapped = wrapLines(desc, w - 2 * pad, count, measure, out.descSize);
+  out.lines = wrapped.lines.map((line, i) => ({ text: line, x: pad, baseline: out.bottom + 2 + i * step + step / 2 + out.descSize * 0.3 }));
+  out.bottom += 2 + wrapped.lines.length * step;
+  if (wrapped.cut) out.tooltip = true;
+  return out;
+}
+
+/** One line for an open boundary: the title, then the description in what is left of `w`. */
+export function layoutInline({ title, desc = "", w, band, measure, pad = 12 }) {
+  const out = { title: null, desc: null, tooltip: false };
+  const size = [13, 12, 11].find((s) => s + 3 <= band);
+  const inner = w - 2 * pad;
+  if (!title || !size || inner < 8) {
+    out.tooltip = Boolean(title);
+    return out;
+  }
+  const cut = ellipsize(title, inner, measure, size, true);
+  if (cut.chars < 3 && title.length >= 3) {
+    out.tooltip = true;
+    return out;
+  }
+  const baseline = band / 2 + size * 0.35;
+  out.title = { text: cut.text, size, x: pad, baseline };
+  out.tooltip = cut.cut;
+  if (!desc) return out;
+  const x = pad + measure(cut.text, size, true) + 10;
+  const left = w - pad - x;
+  const d = ellipsize(desc, left, measure, size);
+  if (left < 48 || d.chars < 6) out.tooltip = true;
+  else {
+    out.desc = { text: d.text, size, x, baseline };
+    if (d.cut) out.tooltip = true;
+  }
+  return out;
+}
+
+const ratioOf = (m) => m.actual / Math.max(1, m.limit);
+
+/** `ok`, `warn` (a meter at 85 % or more) or `bad` (a finding or a meter over its limit). */
+export function healthOf({ findings = 0, meters = [] }) {
+  if (findings > 0 || meters.some((m) => m && ratioOf(m) > 1)) return "bad";
+  return meters.some((m) => m && ratioOf(m) >= 0.85) ? "warn" : "ok";
+}
+
+/** The worse of two health tones. */
+export const worse = (a, b) => (a === "bad" || b === "bad" ? "bad" : a === "warn" || b === "warn" ? "warn" : "ok");
+
+/** The miniature of a tile: its descendant nodes with the tone each is coloured by. */
+export function miniatures(nodes) {
+  return nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, tone: healthOf(n) }));
+}
+
+/** The meter footer of a card: nothing under 120 px wide, bars under 240 px or 72 px tall, captioned bars above. */
+export function footerPlan(w, h, meters) {
+  const shown = (meters ?? []).slice(0, 3);
+  if (!shown.length || w < 120 || h < 46) return { mode: "none", reserve: 0, meters: [] };
+  return w < 240 || h < 72 ? { mode: "bars", reserve: 16, meters: shown } : { mode: "captions", reserve: 32, meters: shown };
+}
+
+/** Where the ray from the centre of `rect` towards `point` leaves it. */
+export function clipToRect(rect, point) {
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const dx = point.x - cx;
+  const dy = point.y - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  const t = Math.min(dx ? rect.w / 2 / Math.abs(dx) : Infinity, dy ? rect.h / 2 / Math.abs(dy) : Infinity);
+  return { x: cx + dx * t, y: cy + dy * t };
+}
+
+/** The side of `rect` (`l`, `r`, `t` or `b`) that the border point `p` is on. */
+export function sideOf(rect, p) {
+  const d = { l: Math.abs(p.x - rect.x), r: Math.abs(p.x - rect.x - rect.w), t: Math.abs(p.y - rect.y), b: Math.abs(p.y - rect.y - rect.h) };
+  return ["l", "r", "t", "b"].reduce((best, side) => (d[side] < d[best] ? side : best), "l");
+}
+
+/** `p` moved by `shift` along the side it is on, kept 6 px inside the corners. */
+function slide(rect, p, shift) {
+  if (!shift) return p;
+  const side = sideOf(rect, p);
+  if (side === "t" || side === "b") return { x: Math.min(rect.x + rect.w - 6, Math.max(rect.x + 6, p.x + shift)), y: p.y };
+  return { x: p.x, y: Math.min(rect.y + rect.h - 6, Math.max(rect.y + 6, p.y + shift)) };
+}
+
+/**
+ * A cubic from the border of rect `a` to the border of rect `b`, aimed centre to centre and bowed
+ * to the right of its direction by `bow` (a share of the length), so that a cycle, `a -> b` and
+ * `b -> a`, shows two arrows on either side of the line between them. `shiftA` and `shiftB` slide
+ * the ends along their sides. Null when the rects overlap too much to leave room for a line.
+ */
+export function curveBetween(a, b, bow = 0.1, shiftA = 0, shiftB = 0) {
+  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const p0 = slide(a, clipToRect(a, cb), shiftA);
+  const p1 = slide(b, clipToRect(b, ca), shiftB);
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const length = Math.hypot(dx, dy);
+  const inA = (p) => p.x > a.x && p.x < a.x + a.w && p.y > a.y && p.y < a.y + a.h;
+  if (length < 4 || (cb.x - ca.x) * dx + (cb.y - ca.y) * dy <= 0 || inA(p1)) return null;
+  const nx = -dy / length;
+  const ny = dx / length;
+  const lift = length * bow;
+  const c1 = { x: p0.x + dx * 0.33 + nx * lift, y: p0.y + dy * 0.33 + ny * lift };
+  const c2 = { x: p0.x + dx * 0.67 + nx * lift, y: p0.y + dy * 0.67 + ny * lift };
+  const mid = { x: (p0.x + 3 * c1.x + 3 * c2.x + p1.x) / 8, y: (p0.y + 3 * c1.y + 3 * c2.y + p1.y) / 8 };
+  const d = `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} C ${c1.x.toFixed(1)} ${c1.y.toFixed(1)} ${c2.x.toFixed(1)} ${c2.y.toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  return { p0, c1, c2, p1, mid, d };
+}
+
+/**
+ * Where along its side each arrow leaves or enters a rect, so that arrows of one tile fan out
+ * instead of piling onto one point. `pairs` are `{ key, a, b }` with rects; the result maps a key
+ * to `{ a, b }` shifts in world px. Arrows on a side are spread in the order of where they go.
+ */
+export function anchorShifts(pairs) {
+  const groups = new Map();
+  const add = (id, rect, end, other, key) => {
+    const own = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+    const side = sideOf(rect, clipToRect(rect, other));
+    const along = side === "t" || side === "b" ? other.x : other.y;
+    const at = `${id}|${side}`;
+    if (!groups.has(at)) groups.set(at, { extent: side === "t" || side === "b" ? rect.w : rect.h, list: [] });
+    groups.get(at).list.push({ key, end, along, own });
+  };
+  const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  for (const p of pairs) {
+    add(p.from, p.a, "a", centre(p.b), p.key);
+    add(p.to, p.b, "b", centre(p.a), p.key);
+  }
+  const out = new Map(pairs.map((p) => [p.key, { a: 0, b: 0 }]));
+  for (const { extent, list } of groups.values()) {
+    list.sort((x, y) => x.along - y.along);
+    const step = Math.min(48, (extent * 0.8) / list.length);
+    list.forEach((item, i) => (out.get(item.key)[item.end] = (i - (list.length - 1) / 2) * step));
+  }
+  return out;
+}
+
+/** Line width in px for `count` merged sites: `1 + log2(count)`, at most 6. */
+export const edgeWidth = (count) => Math.min(6, 1 + Math.log2(Math.max(1, count)));
+
+/** The look of an arrow from its kind and status: a tone and whether it is a problem. */
+export function edgeLook(edge) {
+  const kind = edge.kind ?? "";
+  const status = edge.status ?? "";
+  if (status === "undeclared" || status === "denied") return { tone: "bad", problem: true };
+  if (status === "declared" || status === "stale") return { tone: "unreal", problem: false };
+  if (kind.includes("planned") || status === "planned") return { tone: "planned", problem: false };
+  if (kind.includes("test") || status === "test-only") return { tone: "test", problem: false };
+  return { tone: "impl", problem: false };
+}
+
+export const edgeKey = (e) => `${e.from}>${e.to}`;
+
+/**
+ * How an arrow is drawn under a visibility mode: `hidden`, `faint`, or `strong`, and in which
+ * `dir` (`out`, `in` or `both`) it leaves the focus. `focus` is `{ ids, selected }`: the drawn ids
+ * of the focused item and what is inside it, and the keys of the selected arrows.
+ */
+export function arrowState(edge, mode, focus) {
+  const { problem } = edgeLook(edge);
+  const key = edgeKey(edge);
+  const chosen = Boolean(focus?.selected?.has(key));
+  let dir = null;
+  if (focus) {
+    const from = focus.ids.has(edge.from);
+    const to = focus.ids.has(edge.to);
+    dir = from && to ? "both" : from ? "out" : to ? "in" : null;
+  }
+  if (chosen) return { vis: "strong", dir: dir ?? "both", problem };
+  if (mode === "none") return { vis: "hidden", dir: null, problem };
+  if (dir) return { vis: "strong", dir, problem };
+  if (problem) return { vis: "strong", dir: null, problem };
+  if (mode === "all") return { vis: focus ? "ghost" : "faint", dir: null, problem };
+  return { vis: "hidden", dir: null, problem };
+}

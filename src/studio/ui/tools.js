@@ -1,14 +1,19 @@
 // The tool in hand (select, hand, node, boundary, arrow) and the keyboard map.
 
 import { bus, store } from "./api.js";
+import { icon } from "./icons.js";
 import { h } from "./items.js";
 
 export const TOOLS = { select: "V", hand: "H", node: "N", boundary: "B", arrow: "A" };
 
+const MOD = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl";
+
 const SHORTCUTS = [
-  ["Tools", [["V", "Select"], ["H or hold Space", "Pan"], ["N", "Node: click to place one"], ["B", "Boundary: drag around nodes"], ["A", "Arrow: drag from one box to another"]]],
-  ["Edit", [["Double-click", "Rename, or add a node on empty space"], ["Delete / Backspace", "Delete the selection"], ["Shift-click or drag a box", "Select several"], ["Drag a node onto a boundary", "Move it there"], ["Alt while dropping an arrow", "Planned arrow"], ["Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z", "Undo, redo"]]],
-  ["View", [["/", "Search"], ["+  -", "Zoom"], ["F", "Fit everything"], ["Ctrl+wheel, pinch", "Zoom at the pointer"], ["[  ]  `", "Outline, inspector pin, source"], ["Esc", "Clear the selection or the tool"], ["?", "This list"]]],
+  ["Find", [[[MOD, "K"], "Command palette"], [["/"], "Search"], [["F"], "Fit everything"], [["+"], "Zoom in"], [["-"], "Zoom out"]]],
+  ["Arrows", [[["1"], "Show all arrows"], [["2"], "Focus: problems and the selection"], [["0"], "Hide arrows"]]],
+  ["Tools", [[["V"], "Select"], [["H"], "Pan (or hold Space)"], [["N"], "Node: click to place one"], [["B"], "Boundary: drag around nodes"], [["A"], "Arrow: drag between boxes"]]],
+  ["Edit", [[[MOD, "Z"], "Undo"], [["Shift", MOD, "Z"], "Redo"], [["Del"], "Delete the selection"], [["Shift", "click"], "Select several"], [["Alt"], "Planned arrow while dropping one"], [["Esc"], "Clear the selection or the tool"]]],
+  ["Panes", [[["["], "Outline"], [["]"], "Keep the inspector open"], [["`"], "Source"], [["?"], "This sheet"]]],
 ];
 
 /** The tool a key picks, or null. */
@@ -26,12 +31,14 @@ export function setTool(tool) {
 /** The shortcut overlay. */
 export function showShortcuts() {
   const dialog = document.getElementById("dialog");
-  const close = h("button", { type: "button", textContent: "Close" });
+  dialog.className = "keys";
+  const close = h("button", { type: "button", className: "tbtn", "aria-label": "Close" });
+  close.append(icon("x", 18));
   close.addEventListener("click", () => dialog.close());
-  const groups = SHORTCUTS.flatMap(([title, rows]) => [
-    h("h3", { className: "keys-title", textContent: title }),
-    ...rows.map(([keys, what]) => h("div", { className: "keys-row" }, h("kbd", { textContent: keys }), h("span", { textContent: what }))),
-  ]);
-  dialog.replaceChildren(h("h2", { textContent: "Keyboard" }), ...groups, h("div", { className: "dialog-actions" }, close));
+  const groups = SHORTCUTS.map(([title, rows]) =>
+    h("section", { className: "keys-group" }, h("h3", { className: "keys-title", textContent: title }),
+      ...rows.map(([keys, what]) => h("div", { className: "keys-row" }, h("span", { textContent: what }), h("span", { className: "keys-keys" }, ...keys.map((k) => h("kbd", { textContent: k })))))));
+  dialog.replaceChildren(h("div", { className: "dialog-head" }, h("h2", { textContent: "Keyboard shortcuts", tabIndex: -1, autofocus: true }), close), h("div", { className: "keys-grid" }, ...groups));
   dialog.showModal();
+  dialog.addEventListener("close", () => (dialog.className = ""), { once: true });
 }

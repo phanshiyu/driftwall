@@ -1,0 +1,116 @@
+/* The map: boxes, labels, arrows and the states between them. Colours come from tokens.css. */
+#canvas { background: var(--surface); }
+text { font-family: var(--font); fill: var(--ink); pointer-events: none; font-feature-settings: "tnum"; }
+
+.layer { fill: transparent; }
+.layer.alt { fill: color-mix(in srgb, var(--ink) 2.5%, transparent); }
+
+.box { vector-effect: non-scaling-stroke; stroke-width: 1; }
+.frame-box { fill: color-mix(in srgb, var(--surface-raised) 40%, transparent); stroke: var(--line); }
+.tile-box, .node-box { fill: var(--surface-raised); stroke: var(--line-strong); }
+.item { cursor: pointer; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .18s linear; }
+.item-top { pointer-events: none; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .18s linear; }
+.item.frame { cursor: default; }
+.item.dim, .item-top.dim { opacity: .25; }
+.item.sel > .box { stroke: var(--accent); stroke-width: 2; }
+.item.dragging, .item-top.dragging { transition: none; opacity: .85; }
+.item.dragging { pointer-events: none; }
+.item.drop > .box { stroke: var(--accent); stroke-width: 2; fill: color-mix(in srgb, var(--accent) 8%, var(--surface-raised)); }
+.item.added > .box { stroke: var(--add); stroke-width: 2; }
+.item.changed > .box { stroke: var(--change); stroke-width: 2; }
+@media (hover: hover) {
+  .item.tile:hover > .box, .item.node:hover > .box { stroke: var(--ink-3); }
+  .item.sel:hover > .box { stroke: var(--accent); }
+}
+#canvas.drop-top { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); }
+
+/* text: titles are semibold ink, descriptions regular ink-2 */
+.ttl { font-weight: 600; fill: var(--ink); }
+.item-top.frame .ttl { fill: var(--ink-2); }
+.item-top.frame .sub { fill: var(--ink-3); }
+.sub { fill: var(--ink-2); }
+.sub.mute { fill: var(--ink-3); }
+.col-head { font-weight: 600; }
+.foot-meter.warn { fill: var(--warn); }
+.foot-meter.bad { fill: var(--bad); }
+
+/* health: a bar on the left edge, a count at the top-right, meters in the footer */
+.health.warn { fill: var(--warn); }
+.health.bad { fill: var(--bad); }
+.find-box { fill: var(--bad); }
+.find-text { fill: var(--surface-raised); font-weight: 600; }
+.track { fill: var(--line); }
+.bar { fill: var(--ink-3); }
+.bar.warn { fill: var(--warn); }
+.bar.bad { fill: var(--bad); }
+
+/* a closed tile: header strip over a miniature of its contents */
+.strip { fill: var(--surface-raised); }
+.strip-rule { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.cell { fill: var(--ink-3); fill-opacity: .2; }
+.cell.warn { fill: var(--warn); fill-opacity: .55; }
+.cell.bad { fill: var(--bad); fill-opacity: .6; }
+.cell-frame { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+/* arrows */
+.edge { fill: none; stroke: var(--ink-2); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.edge.t-planned { stroke: var(--planned); stroke-dasharray: 6 4; }
+.edge.t-test { stroke: var(--test); stroke-dasharray: 0.1 4; }
+.edge.t-unreal { stroke: var(--ink-3); stroke-dasharray: 6 4; }
+.edge.t-bad { stroke: var(--bad); }
+.d-in .edge { stroke: var(--edge-in); }
+.d-out .edge, .d-both .edge { stroke: var(--edge-out); }
+.edge-g.problem .edge { stroke: var(--bad); }
+.edge-g.hot .edge, .edge-g.sel .edge { stroke: var(--accent); stroke-dasharray: none; }
+.edge-g.added .edge { stroke: var(--add); }
+.edge-g.changed .edge { stroke: var(--change); }
+.hit { fill: none; stroke: transparent; cursor: pointer; pointer-events: stroke; vector-effect: non-scaling-stroke; }
+.v-hidden { display: none; }
+.v-faint { opacity: .3; }
+.v-ghost { opacity: .08; }
+.v-strong { opacity: 1; }
+.m-impl { fill: var(--ink-2); }
+.m-test { fill: var(--test); }
+.m-bad { fill: var(--bad); }
+.m-planned { fill: var(--planned); }
+.m-unreal { fill: var(--ink-3); }
+.m-in { fill: var(--edge-in); }
+.m-out { fill: var(--edge-out); }
+.m-sel { fill: var(--accent); }
+.m-add { fill: var(--add); }
+.m-change { fill: var(--change); }
+.m-open { fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.m-open.m-impl { stroke: var(--ink-2); }
+.m-open.m-test { stroke: var(--test); }
+.m-open.m-bad { stroke: var(--bad); }
+.m-open.m-planned { stroke: var(--planned); }
+.m-open.m-unreal { stroke: var(--ink-3); }
+.m-open.m-in { stroke: var(--edge-in); }
+.m-open.m-out { stroke: var(--edge-out); }
+.m-open.m-sel { stroke: var(--accent); }
+.m-open.m-add { stroke: var(--add); }
+.m-open.m-change { stroke: var(--change); }
+.count-box { fill: var(--surface-raised); stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.count-text { fill: var(--ink); font-weight: 600; }
+
+/* levels crossfade */
+.lvl { transition: opacity .18s linear; }
+.lvl.fade-in, .lvl.fade-out { opacity: 0; pointer-events: none; }
+
+/* authoring gestures */
+.box-select { position: absolute; z-index: 9; pointer-events: none; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 3px; }
+.box-select.boundary { border-style: dashed; }
+.handle circle { fill: var(--accent); stroke: var(--surface-raised); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: crosshair; }
+.handle .grab { fill: transparent; stroke: none; }
+.rubber { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.rename { position: absolute; z-index: 20; height: 28px; padding: 0 var(--sp-2); border: 2px solid var(--accent); border-radius: var(--r-1); background: var(--surface-raised); box-shadow: var(--shadow-2); }
+
+/* a line crossing a label never strikes it through: the text carries a halo of its own box colour */
+.item-top text { paint-order: stroke; stroke-linejoin: round; stroke-width: 4px; vector-effect: non-scaling-stroke; }
+.item-top .find-text { stroke: none; }
+.item-top.frame text { stroke: var(--surface); }
+.item-top.tile text, .item-top.node text { stroke: var(--surface-raised); }
+
+@media (prefers-reduced-motion: reduce) {
+  .item, .item-top, .lvl { transition: none; }
+}

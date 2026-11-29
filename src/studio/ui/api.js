@@ -20,6 +20,7 @@ export const store = {
   nodeCache: new Map(),
   finished: false,
   focused: false,
+  arrows: "focus",
 };
 
 const listeners = new Map();
@@ -42,7 +43,12 @@ export async function call(path, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(`/api/${path}`, options);
+  let response;
+  try {
+    response = await fetch(`/api/${path}`, options);
+  } catch {
+    return { ok: false, status: 0, data: { error: "the studio is not reachable" } };
+  }
   const type = response.headers.get("Content-Type") ?? "";
   const data = type.includes("json") ? await response.json() : await response.text();
   return { ok: response.ok, status: response.status, data };
@@ -69,7 +75,12 @@ export async function loadState() {
 export async function poll() {
   if (store.finished) return;
   const result = await call("version");
-  if (result.ok && result.data.version !== store.state?.version) await loadState();
+  if (result.status === 0) throw new Error("unreachable");
+  if (result.ok && result.data.version !== store.state?.version) {
+    const before = store.state?.source;
+    // why: the version also moves with the scan, so only a change of the contract text is news.
+    if ((await loadState()) && before !== undefined && before !== store.state.source) toast("Updated");
+  }
 }
 
 /** `/api/node/<id>` for the state now, kept per version. */

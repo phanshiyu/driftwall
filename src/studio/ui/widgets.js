@@ -39,6 +39,7 @@ function form(title, fields, ok = "OK", intro = [], danger = false) {
   const cancel = h("button", { type: "button", textContent: "Cancel", value: "cancel" });
   const submit = h("button", { type: "submit", className: danger ? "danger" : "primary", textContent: ok, value: "ok" });
   const body = h("form", {}, h("h2", { textContent: title }), ...intro, ...inputs, h("div", { className: "dialog-actions" }, cancel, submit));
+  dialog.className = "";
   dialog.replaceChildren(body);
   dialog.showModal();
   inputs[0]?.querySelector("input,select")?.focus();
@@ -194,7 +195,7 @@ function initMinimap() {
   let atlas = null;
   const draw = () => {
     atlas = store.model.atlas;
-    const scale = Math.min(180 / atlas.width, 130 / atlas.height);
+    const scale = Math.min(168 / atlas.width, 112 / atlas.height);
     const width = atlas.width * scale;
     const height = atlas.height * scale;
     picture.setAttribute("viewBox", `0 0 ${atlas.width} ${atlas.height}`);
@@ -226,6 +227,12 @@ function initMinimap() {
 }
 
 export function initWidgets() {
+  const dialog = document.getElementById("dialog");
+  // why: a tap on the backdrop is a click on the dialog element itself, outside its content box.
+  dialog.addEventListener("click", (e) => {
+    const r = dialog.getBoundingClientRect();
+    if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
+  });
   initToasts();
   initMenu();
   initMinimap();

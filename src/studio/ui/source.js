@@ -80,6 +80,15 @@ function elementAt(line) {
   return null;
 }
 
+/** Scrolls the source to a line and puts the cursor there. */
+export function revealLine(line) {
+  const top = 8 + (line - 1) * LINE;
+  scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
+  const offset = area.value.split("\n").slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(offset, offset);
+}
+
 export function renderSource() {
   if (!dirty && area.value !== store.state.source) {
     area.value = store.state.source;
@@ -114,6 +123,7 @@ export function initSource() {
     const found = !dirty && elementAt(line);
     if (found) select(found);
   });
+  document.getElementById("src-close").addEventListener("click", () => bus.emit("close-source"));
   bus.on("state", renderSource);
   bus.on("selection", () => {
     paintMarks();

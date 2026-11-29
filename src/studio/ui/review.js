@@ -56,6 +56,39 @@ export function describeChange(change) {
   return `${what}: ${rest.join(" ")}`;
 }
 
+/** The counts of a review as a line: `+2 nodes · +3 arrows · \u22121 arrow · 1 budget change`. */
+export function summarizeReview(original, current) {
+  const diff = classify(original, current);
+  const of = (set, prefix) => [...set].filter((k) => k.startsWith(prefix)).length;
+  const gone = (type) => diff.removed.filter((r) => r.type === type).length;
+  const budgets = (outline) => new Map(outline.directives.filter((d) => d.kind === "budget").map((d) => [d.subject, d.text]));
+  const before = budgets(original);
+  const after = budgets(current);
+  const budget = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k)).length;
+  const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const parts = [];
+  const add = (count, text) => count && parts.push(text);
+  add(of(diff.added, "node:"), `+${n(of(diff.added, "node:"), "node")}`);
+  add(of(diff.added, "container:"), `+${n(of(diff.added, "container:"), "boundary", "boundaries")}`);
+  add(of(diff.added, "edge:"), `+${n(of(diff.added, "edge:"), "arrow")}`);
+  add(gone("node"), `\u2212${n(gone("node"), "node")}`);
+  add(gone("container"), `\u2212${n(gone("container"), "boundary", "boundaries")}`);
+  add(gone("edge"), `\u2212${n(gone("edge"), "arrow")}`);
+  add(of(diff.changed, "edge:"), n(of(diff.changed, "edge:"), "arrow change"));
+  const others = of(diff.changed, "node:") + of(diff.changed, "container:");
+  add(others, n(others, "element change"));
+  add(budget, n(budget, "budget change"));
+  return { diff, text: parts.length ? parts.join(" \u00b7 ") : "No changes" };
+}
+
+/** What the proposal leaves for the linter, as a phrase. */
+export function lintAfter(state) {
+  const { errors = 0, warnings = 0 } = state.lint?.summary ?? {};
+  if (!errors && !warnings) return "lints clean";
+  const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+  return `leaves ${[errors && n(errors, "problem"), warnings && n(warnings, "warning")].filter(Boolean).join(" and ")}`;
+}
+
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...children) {
@@ -68,9 +101,8 @@ function showDone(kind) {
   store.finished = true;
   document.body.replaceChildren(
     el("main", { className: "done" }, el("h1", { textContent: kind === "accept" ? "Accepted" : "Rejected" }),
-      el("p", { textContent: kind === "accept" ? "Accepted — you can close this tab." : "Rejected — you can close this tab." })),
+      el("p", { textContent: kind === "accept" ? "Accepted \u2014 you can close this tab." : "Rejected \u2014 you can close this tab." })),
   );
-  store.finished = true;
 }
 
 async function decide(kind) {
@@ -85,31 +117,38 @@ async function decide(kind) {
   } else toast(result.data.error ?? "the decision failed", "error");
 }
 
-/** Fills the banner from `state.review`, or hides it. */
+/** Fills the review strip from `state.review`, or hides it. */
 export function renderBanner() {
   const review = store.state.review;
   const banner = $("review");
   banner.hidden = !review;
   document.body.classList.toggle("reviewing", Boolean(review));
   if (!review) return;
-  const diff = store.diff;
+  const open = banner.classList.contains("open");
+  const { text: counts } = summarizeReview(review.original_outline, store.state.outline);
   const accept = el("button", { id: "accept", className: "primary", type: "button", textContent: "Accept" });
-  const reject = el("button", { id: "reject", type: "button", textContent: "Reject" });
+  const reject = el("button", { id: "reject", className: "secondary", type: "button", textContent: "Reject" });
   accept.disabled = review.conflict;
   accept.title = review.conflict ? "The contract file changed on disk since this review began. Reject and ask for a new proposal." : "";
   accept.addEventListener("click", () => decide("accept"));
   reject.addEventListener("click", () => decide("reject"));
-  const chips = el("div", { className: "chips" });
-  for (const gone of diff.removed) {
-    chips.append(el("span", { className: "chip removed", textContent: `removed ${gone.type} ${gone.text}`, title: "No longer in the proposal" }));
-  }
-  const summary = `${diff.added.size} added, ${diff.changed.size} changed, ${diff.removed.length} removed`;
-  const text = el("div", { className: "review-text" },
-    el("strong", { textContent: review.message ?? "An agent proposes a contract change." }),
-    el("span", { className: "muted", textContent: ` ${summary}` }),
-    review.conflict ? el("span", { className: "bad", textContent: " The contract file changed on disk: Accept is disabled." }) : "");
-  const box = $("review-note") ?? el("textarea", { id: "review-note", rows: 1, placeholder: "Note for the agent (optional)" });
-  banner.replaceChildren(text, chips, box, el("div", { className: "actions" }, reject, accept));
+  const head = el("button", { type: "button", className: "rv-head", "aria-expanded": String(open) },
+    el("span", { className: "rv-label", textContent: "Proposal" }),
+    el("strong", { className: "rv-message", textContent: review.message ?? "An agent proposes a contract change." }),
+    el("span", { className: "rv-chevron", "aria-hidden": "true" }));
+  head.addEventListener("click", () => {
+    banner.classList.toggle("open");
+    head.setAttribute("aria-expanded", String(banner.classList.contains("open")));
+    // why: the action bar grows with the note field, and the map and the sheets end above it.
+    window.dispatchEvent(new Event("resize"));
+  });
+  const meta = el("div", { className: "rv-meta" }, el("span", { textContent: counts }), el("span", { className: "rv-lint", textContent: `The result ${lintAfter(store.state)}` }));
+  if (review.conflict) meta.append(el("span", { className: "bad", textContent: "The contract file changed on disk: Accept is disabled." }));
+  const box = $("review-note") ?? el("input", { id: "review-note", type: "text", placeholder: "Note for the agent (optional)", "aria-label": "Note for the agent", autocomplete: "off" });
+  const see = el("button", { type: "button", className: "rv-see", textContent: "View the change list" });
+  see.addEventListener("click", () => bus.emit("open-changes"));
+  const more = el("div", { className: "rv-more" }, see);
+  banner.replaceChildren(el("div", { className: "rv-card" }, head, meta, more), el("div", { className: "rv-actions" }, box, reject, accept));
 }
 
 /** Selects and flies to the review's focus once. */

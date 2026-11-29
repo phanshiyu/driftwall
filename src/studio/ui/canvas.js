@@ -7,6 +7,7 @@ import {
 import { attachGestures } from "./gestures.js";
 import { drawFrame, drawNode, drawTile, svg } from "./items.js";
 import { describeEdge, drawEdge, edgeMembers, edgeShown, markers, sizeMarkers } from "./edges.js";
+import { anchorShifts, arrowState, curveBetween, edgeKey as arrowKey } from "./layout.js";
 import { containerKey, edgeKey, nodeKey } from "./review.js";
 import { setTool } from "./tools.js";
 
@@ -18,8 +19,13 @@ let animation = 0;
 let infoTimer = 0;
 let hover = null;
 let hoverEdge = null;
-let declutterTimer = 0;
-const DENSE_EDGES = 40;
+let preview = null;
+let previewTimer = 0;
+let arrowMode = "focus";
+const MODES = ["focus", "all", "none"];
+const MODE_KEY = "driftwall.studio.arrows";
+const PREVIEW_MS = 150;
+const selectors = new Set();
 const lastRects = new Map();
 
 const box = () => ({ w: root.clientWidth, h: root.clientHeight });
@@ -69,6 +75,7 @@ function lod() {
   const next = chooseLevel([...store.model.containers.values()], view.k, store.model.maxLevel, level, levelPx());
   if (next !== level || !layer) return switchLevel(next);
   paintLayer();
+  paintSelection();
 }
 
 function paintLayer() {
@@ -78,42 +85,6 @@ function paintLayer() {
   placeHandle();
   clearTimeout(infoTimer);
   infoTimer = setTimeout(loadInfo, 120);
-  clearTimeout(declutterTimer);
-  declutterTimer = setTimeout(declutter, 50);
-}
-
-const overlap = (a, b) => a.left < b.right + 2 && a.right + 2 > b.left && a.top < b.bottom + 2 && a.bottom + 2 > b.top;
-
-/** Names placed outside their boxes that would sit on each other: each is lifted clear of the others. */
-function stagger() {
-  const names = [...layer.g.querySelectorAll(".item.node text.outside")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-  const placed = [];
-  for (const t of names) {
-    const base = Number(t.getAttribute("y"));
-    for (let row = 0; row < 4; row += 1) {
-      t.setAttribute("y", base - (row * 14) / view.k);
-      const r = t.getBoundingClientRect();
-      if (!placed.some((o) => overlap(r, o))) break;
-    }
-    placed.push(t.getBoundingClientRect());
-  }
-}
-
-/** Hides the count labels that would sit on a title, a label or a stronger count; the tooltip has them. */
-function declutter() {
-  if (!layer) return;
-  const obstacles = [...layer.g.querySelectorAll(".item text")]
-    .filter((t) => t.style.display !== "none")
-    .map((t) => t.getBoundingClientRect())
-    .filter((r) => r.width > 0);
-  stagger();
-  const counts = layer.recs.filter((r) => r.countEl && r.countEl.style.display !== "none").sort((a, b) => b.edge.count - a.edge.count);
-  const kept = [];
-  for (const rec of counts) {
-    const box = rec.countEl.getBoundingClientRect();
-    if ([...obstacles, ...kept].some((o) => overlap(box, o))) rec.countEl.style.display = "none";
-    else kept.push(box);
-  }
 }
 
 function loadInfo() {
@@ -135,33 +106,49 @@ function loadInfo() {
 function buildLayer(lvl, animate) {
   const { model, flags } = store;
   const g = svg("g", { class: "lvl" });
+  const bodies = svg("g", { class: "bodies" });
+  const edgesLow = svg("g", { class: "edges" });
+  const edgesHigh = svg("g", { class: "edges high" });
+  const tops = svg("g", { class: "tops" });
+  g.append(bodies, edgesLow, edgesHigh, tops);
   const recs = [];
   const add = (rec, id) => {
     rec.id = id;
     recs.push(rec);
-    g.append(rec.g);
+    bodies.append(rec.g);
+    tops.append(rec.tg);
   };
   const from = (item) => {
     const old = lastRects.get(item.id);
     return animate && old && (Math.abs(old.x - item.x) > 0.5 || Math.abs(old.y - item.y) > 0.5) ? old : undefined;
   };
+  const ctx = { model, flags };
   const containers = model.atlas.containers;
-  for (const c of containers) if (c.depth <= lvl) add(drawFrame(c, from(c)), c.id);
-  for (const c of containers) if (c.depth === lvl + 1) add(drawTile(c, from(c)), c.id);
-  for (const n of model.atlas.nodes) if (n.depth <= lvl + 1) add(drawNode(n, { model, flags }, from(n)), n.id);
-  const shown = model.atlas.levels[lvl].edges.filter((e) => edgeShown(e, flags));
-  // why: many unmerged arrows are unreadable at full strength; the hot ones are drawn over a faint field.
-  const merged = shown.reduce((sum, e) => sum + (e.members ?? 1), 0) / Math.max(1, shown.length);
-  const dense = shown.length > DENSE_EDGES && merged < 1.5 && !flags.all;
-  const edgeLayer = svg("g", { class: dense ? "edges faint" : "edges" });
-  g.append(edgeLayer);
+  for (const c of containers) if (c.depth <= lvl) add(drawFrame(c, ctx, from(c)), c.id);
+  for (const c of containers) if (c.depth === lvl + 1) add(drawTile(c, ctx, from(c)), c.id);
+  for (const n of model.atlas.nodes) if (n.depth <= lvl + 1) add(drawNode(n, ctx, from(n)), n.id);
+  // why: with a closed tile on the map the server's wires would route around tiles; straight curves read better.
+  const street = !containers.some((c) => c.depth === lvl + 1);
+  const shown = model.atlas.levels[lvl].edges.filter((x) => edgeShown(x, flags));
+  const pairs = street ? [] : shown.flatMap((e) => (rectOf(model, e.from) && rectOf(model, e.to) ? [{ key: arrowKey(e), from: e.from, to: e.to, a: rectOf(model, e.from), b: rectOf(model, e.to) }] : []));
+  const shifts = anchorShifts(pairs);
   for (const e of shown) {
-    const rec = drawEdge(e);
-    rec.edge = e;
+    const rec = drawEdge(e, geometry(model, e, street, shifts.get(arrowKey(e))));
     recs.push(rec);
-    edgeLayer.append(rec.g);
+    edgesLow.append(rec.g);
   }
-  return { level: lvl, g, recs };
+  return { level: lvl, g, recs, edgesLow, edgesHigh };
+}
+
+function geometry(model, e, street, shift) {
+  if (!street) {
+    const a = rectOf(model, e.from);
+    const b = rectOf(model, e.to);
+    const curve = a && b && curveBetween(a, b, 0.1, shift?.a, shift?.b);
+    if (curve) return { d: curve.d, mid: curve.mid, len: Math.hypot(curve.p1.x - curve.p0.x, curve.p1.y - curve.p0.y) };
+  }
+  const len = e.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - e.points[i].x, p.y - e.points[i].y), 0);
+  return { d: e.d, mid: e.label ?? e.points[e.points.length >> 1], len };
 }
 
 function mount(next, fade) {
@@ -172,7 +159,7 @@ function mount(next, fade) {
   if (old) {
     if (fade) {
       old.g.classList.add("fade-out");
-      setTimeout(() => old.g.remove(), 220);
+      setTimeout(() => old.g.remove(), 200);
     } else old.g.remove();
   }
   if (fade) requestAnimationFrame(() => requestAnimationFrame(() => next.g.classList.remove("fade-in")));
@@ -204,72 +191,86 @@ function rebuild() {
 
 /* ---- selection, focus and the review glow ---- */
 
-function relatedAll(list) {
-  const out = { ids: new Set(), edges: new Set() };
-  for (const sel of list) {
-    const one = related(sel);
-    for (const id of one.ids) out.ids.add(id);
-    for (const key of one.edges) out.edges.add(key);
-  }
-  return out;
-}
-
-function related(sel) {
+/** The drawn ids a selection stands for: its representative and every drawn item inside it. */
+function focusIds(sel) {
   const { model } = store;
   const ids = new Set();
-  const edges = new Set();
-  const edgeList = layer.recs.filter((r) => r.edge).map((r) => r.edge);
-  const touch = (match) => {
-    for (const e of edgeList) {
-      if (match(e)) {
-        ids.add(e.from);
-        ids.add(e.to);
-        edges.add(`${e.from}>${e.to}`);
-      }
-    }
-  };
-  if (sel.kind === "edge") {
-    ids.add(sel.from);
-    ids.add(sel.to);
-    edges.add(`${sel.from}>${sel.to}`);
-  } else {
-    const at = representative(model, sel.id, level);
-    const inside = (id) => within(model, id, sel.id);
-    for (const rec of layer.recs) if (!rec.edge && inside(rec.id)) ids.add(rec.id);
-    ids.add(at);
-    touch((e) => e.from === at || e.to === at || inside(e.from) || inside(e.to));
-  }
-  return { ids, edges };
+  if (sel.kind === "edge") return ids;
+  ids.add(representative(model, sel.id, level));
+  for (const rec of layer.recs) if (!rec.edge && within(model, rec.id, sel.id)) ids.add(rec.id);
+  return ids;
 }
+
+/** The focus of a list of selections: the ids arrows leave from or arrive at, the arrows chosen, and the ids kept lit. */
+function focusOf(list) {
+  const ids = new Set();
+  const selected = new Set();
+  const lit = new Set();
+  for (const sel of list) {
+    if (sel.kind === "edge") {
+      selected.add(`${sel.from}>${sel.to}`);
+      lit.add(sel.from);
+      lit.add(sel.to);
+    } else for (const id of focusIds(sel)) ids.add(id);
+  }
+  for (const rec of layer.recs) {
+    if (!rec.edge) continue;
+    if (ids.has(rec.edge.from) || ids.has(rec.edge.to)) {
+      lit.add(rec.edge.from);
+      lit.add(rec.edge.to);
+    }
+  }
+  for (const id of ids) lit.add(id);
+  return { ids, selected, lit };
+}
+
+const bothGroups = (rec, cls, on) => {
+  rec.g.classList.toggle(cls, on);
+  rec.tg.classList.toggle(cls, on);
+};
 
 function paintSelection() {
   if (!layer) return;
   const chosen = allSelected();
-  const keys = new Set(chosen.map((c) => (c.kind === "edge" ? `${c.from}>${c.to}` : c.id)));
-  const focus = chosen.length ? relatedAll(chosen) : null;
+  const previewing = preview && !chosen.some((c) => c.kind !== "edge" && c.id === preview);
+  const list = previewing ? [{ kind: store.model.nodes.has(preview) ? "node" : "container", id: preview }] : chosen;
+  const focus = list.length ? focusOf(list) : null;
   const diff = store.diff;
   const model = store.model;
-  const hot = new Set(focus ? focus.edges : []);
-  if (hoverEdge) hot.add(hoverEdge);
-  if (hover) for (const key of related({ kind: model.nodes.has(hover) ? "node" : "container", id: hover }).edges) hot.add(key);
+  const picked = new Set(chosen.filter((c) => c.kind === "edge").map((c) => `${c.from}>${c.to}`));
   for (const rec of layer.recs) {
-    const cls = rec.g.classList;
     if (rec.edge) {
-      const key = `${rec.edge.from}>${rec.edge.to}`;
-      cls.toggle("hot", hot.has(key));
-      cls.toggle("dim", Boolean(focus) && !focus.edges.has(key));
-      cls.toggle("sel", chosen.some((c) => c.kind === "edge") && keys.has(key));
+      const key = arrowKey(rec.edge);
       const members = diff ? edgeMembers(model, level, rec.edge) : [];
-      cls.toggle("added", members.some((m) => diff.added.has(edgeKey(m.from, m.to))));
-      cls.toggle("changed", members.some((m) => diff.changed.has(edgeKey(m.from, m.to))));
+      const added = members.some((m) => diff.added.has(edgeKey(m.from, m.to)));
+      const changed = members.some((m) => diff.changed.has(edgeKey(m.from, m.to)));
+      const state = arrowState(rec.edge, arrowMode, focus);
+      if ((added || changed) && state.vis !== "strong") state.vis = "strong";
+      rec.apply(state, { selected: picked.has(key), hot: hoverEdge === key, added, changed });
+      (rec.shown && state.vis === "strong" ? layer.edgesHigh : layer.edgesLow).append(rec.g);
     } else {
-      cls.toggle("dim", Boolean(focus) && !focus.ids.has(rec.id));
-      cls.toggle("sel", chosen.some((c) => c.kind !== "edge" && c.id === rec.id));
+      const related = !focus || focus.lit.has(rec.id) || rec.g.dataset.kind === "frame";
+      bothGroups(rec, "dim", !related);
+      bothGroups(rec, "sel", chosen.some((c) => c.kind !== "edge" && c.id === rec.id));
       const key = model.nodes.has(rec.id) ? nodeKey(rec.id) : containerKey(rec.id);
       const subtree = (set) => (rec.g.dataset.kind === "tile" ? [...set].some((k) => within(model, k.slice(k.indexOf(":") + 1).split(">")[0], rec.id)) : set.has(key));
-      cls.toggle("added", Boolean(diff) && subtree(diff.added));
-      cls.toggle("changed", Boolean(diff) && subtree(diff.changed));
+      bothGroups(rec, "added", Boolean(diff) && subtree(diff.added));
+      bothGroups(rec, "changed", Boolean(diff) && subtree(diff.changed));
     }
+  }
+  declutterPills();
+  for (const rec of layer.recs) if (rec.edge) rec.update(view.k);
+}
+
+/** Keeps the count pills of the busiest arrows and drops those that would sit on top of one. */
+function declutterPills() {
+  const kept = [];
+  const pills = layer.recs.filter((r) => r.edge && r.pillOn).sort((a, b) => b.edge.count - a.edge.count);
+  for (const rec of pills) {
+    const at = { x: rec.geo.mid.x * view.k, y: rec.geo.mid.y * view.k };
+    // why: on a short arrow the pill would cover the line it labels.
+    if (rec.geo.len * view.k < 90 || kept.some((o) => Math.hypot(o.x - at.x, o.y - at.y) < 28)) rec.hidePill();
+    else kept.push(at);
   }
 }
 
@@ -327,7 +328,7 @@ function flyToSelection(sel, animate = true) {
   const { top, bottom } = insets();
   // why: bars and sheets cover the edges of the canvas; the element is centred in what is left.
   const area = { w: box().w, h: Math.max(60, box().h - top - bottom) };
-  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(MAX_K, 460 / rect.w) : 1.6);
+  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(MAX_K, 560 / rect.w) : 1.6);
   target.y += top;
   const need = levelFor(model, sel.kind === "edge" ? sel.from : sel.id);
   if (need > 0 && chooseLevel([...model.containers.values()], target.k, model.maxLevel, 0, levelPx()) < need) {
@@ -475,10 +476,10 @@ function dragNode(e, id, shift) {
   const rec = layer.recs.find((r) => r.id === id && !r.edge);
   const parent = store.model.nodes.get(id).parent;
   let target = parent;
-  const put = (x, y) => (rec.g.style.transform = `translate(${x}px, ${y}px)`);
+  const put = (x, y) => rec.put(x, y);
   drag(e, {
     move(ev, start) {
-      rec.g.classList.add("dragging");
+      bothGroups(rec, "dragging", true);
       put(home.x + (ev.clientX - start.x) / view.k, home.y + (ev.clientY - start.y) / view.k);
       const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".item");
       const id2 = under?.dataset.id ?? null;
@@ -489,7 +490,7 @@ function dragNode(e, id, shift) {
     up(ev, moved, ok) {
       root.classList.remove("drop-top");
       markDrop(null);
-      rec.g.classList.remove("dragging");
+      bothGroups(rec, "dragging", false);
       if (!moved) return select({ kind: "node", id }, { toggle: shift });
       put(home.x, home.y); // why: the layout is automatic, so a node dropped where it already is snaps back
       if (!ok || target === parent) return;
@@ -592,6 +593,12 @@ function tapAt(ev) {
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => (tip.hidden = true), 3500);
   }
+  const labelled = item && layer.recs.find((r) => !r.edge && r.id === item.id)?.tip();
+  if (labelled && !edge) {
+    showTip(labelled, ev.clientX, ev.clientY);
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => (tip.hidden = true), 3500);
+  }
   hover = pick && pick.kind !== "edge" && !pick.frame ? pick.id : null;
   hoverEdge = null;
   placeHandle();
@@ -646,23 +653,38 @@ function onHover(e) {
   if (e.pointerType === "touch") return;
   if (root.classList.contains("connecting") || root.classList.contains("panning")) return;
   const edge = e.target.closest?.(".edge-g");
-  const edgeKey = edge ? `${edge.dataset.from}>${edge.dataset.to}` : null;
-  if (edgeKey !== hoverEdge) {
-    hoverEdge = edgeKey;
+  const overEdge = edge ? `${edge.dataset.from}>${edge.dataset.to}` : null;
+  if (overEdge !== hoverEdge) {
+    hoverEdge = overEdge;
     paintSelection();
   }
+  const item = e.target.closest?.(".item.node, .item.tile");
   if (edge) {
     const rec = layer.recs.find((r) => r.g === edge);
     const street = [...layer.recs].some((r) => r.wantsInfo);
     describeEdge(store.model, level, rec.edge, street, (lines) => showTip(lines, e.clientX, e.clientY));
-  } else tip.hidden = true;
+  } else {
+    const under = e.target.closest?.(".item");
+    const labelled = under && layer.recs.find((r) => !r.edge && r.id === under.dataset.id)?.tip();
+    if (labelled) showTip(labelled, e.clientX, e.clientY);
+    else tip.hidden = true;
+  }
   if (e.target.closest(".handle")) return;
-  const item = e.target.closest?.(".item.node, .item.tile");
   const next = item?.dataset.id ?? null;
   if (next !== hover) {
     hover = next;
     placeHandle();
-    paintSelection();
+    clearTimeout(previewTimer);
+    if (preview) {
+      preview = null;
+      paintSelection();
+    }
+    if (next) {
+      previewTimer = setTimeout(() => {
+        preview = hover;
+        paintSelection();
+      }, PREVIEW_MS);
+    }
   }
 }
 
@@ -757,8 +779,47 @@ export function screenRect(sel) {
 
 let spaceDown = false;
 
+/** How arrows are drawn: `focus` (problems and the focused item's), `all` (faint) or `none`. */
+export function setArrowMode(mode) {
+  if (!MODES.includes(mode) || mode === arrowMode) return;
+  arrowMode = mode;
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {}
+  store.flags.all = mode === "all";
+  paintSelection();
+  bus.emit("arrow-mode", mode);
+}
+
+export const getArrowMode = () => arrowMode;
+
+/** Focuses a node or boundary: selects it and dims what is unrelated, without moving the view. `null` clears it. */
+export function focus(id) {
+  if (id === null || id === undefined) return select(null);
+  select({ kind: store.model.nodes.has(id) ? "node" : "container", id });
+}
+
+/** Flies the view to a node or boundary and selects it. */
+export function flyTo(id, animate = true) {
+  const sel = { kind: store.model.nodes.has(id) ? "node" : "container", id };
+  select(sel);
+  flyToSelection(sel, animate);
+}
+
+/** Calls `cb(selection)` whenever the selection changes; returns the function that stops it. */
+export function onSelect(cb) {
+  selectors.add(cb);
+  return () => selectors.delete(cb);
+}
+
 export function initCanvas(element) {
   root = element;
+  try {
+    const saved = localStorage.getItem(MODE_KEY);
+    if (MODES.includes(saved)) arrowMode = saved;
+  } catch {}
+  store.flags.all = arrowMode === "all";
+  let seenAll = store.flags.all;
   canvasSvg = svg("svg", { id: "map", role: "img", "aria-label": "Architecture map" });
   defs = markers();
   bands = svg("g", { class: "bands" });
@@ -776,6 +837,8 @@ export function initCanvas(element) {
     if (e.pointerType === "touch") return;
     tip.hidden = true;
     hoverEdge = null;
+    clearTimeout(previewTimer);
+    preview = null;
     if (!root.classList.contains("connecting")) {
       hover = null;
       placeHandle();
@@ -822,13 +885,22 @@ export function initCanvas(element) {
     for (const name of ["select", "hand", "node", "boundary", "arrow"]) root.classList.toggle(`tool-${name}`, tool === name);
   });
   bus.on("selection", ({ sel, fly }) => {
+    for (const cb of selectors) cb(sel);
     if (lastTouch && sel?.kind === "node") hover = sel.id;
     else if (!sel && lastTouch) hover = null;
     placeHandle();
     paintSelection();
     if (sel && fly) flyToSelection(sel, true);
   });
-  bus.on("flags", () => store.model && rebuild());
+  bus.on("flags", () => {
+    // why: the old "all edges" toggle drives the mode until the new control replaces it.
+    if (store.flags.all !== seenAll) {
+      seenAll = store.flags.all;
+      setArrowMode(seenAll ? "all" : "focus");
+    }
+    if (store.model) rebuild();
+  });
+  bus.on("arrow-mode", () => (seenAll = store.flags.all));
   bus.on("review-paint", paintSelection);
   let first = true;
   bus.on("state", () => {

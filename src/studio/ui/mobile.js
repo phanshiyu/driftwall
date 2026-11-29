@@ -3,16 +3,19 @@
 
 import { bus, store } from "./api.js";
 import { settleSheet, sheetSnaps } from "./geom.js";
+import { icon } from "./icons.js";
 import { h } from "./items.js";
+import { currentTab, showTab } from "./navigator.js";
+import { openPalette, paletteOpen, closePalette } from "./palette.js";
 import { setTool, TOOLS } from "./tools.js";
 
 const $ = (id) => document.getElementById(id);
 const SHEETS = { nav: "nav", inspector: "inspector", source: "source-pane" };
 const HINTS = { node: "Tap where the node goes", boundary: "Drag a rectangle round the nodes", arrow: "Drag from a box to another", hand: "Drag to pan" };
-const TOOL_NAMES = { select: "Select", hand: "Pan", node: "Node", boundary: "Boundary", arrow: "Arrow" };
 let current = null;
 
-const barHeight = () => $("bottombar").offsetHeight;
+// why: in review the Accept bar sits on top of the tab bar, and sheets and the map end above both.
+const barHeight = () => $("bottombar").offsetHeight + (document.body.classList.contains("reviewing") ? ($("review").querySelector(".rv-actions")?.offsetHeight ?? 0) : 0);
 const snaps = () => sheetSnaps(window.innerHeight, barHeight());
 
 /** Tells the canvas how much of its edges the bars and the open sheet cover. */
@@ -30,7 +33,8 @@ export function measure() {
   store.insets = { top: 0, bottom: sheet };
   const root = document.documentElement.style;
   root.setProperty("--canvas-top", `${top}px`);
-  root.setProperty("--bar-h", `${barHeight()}px`);
+  root.setProperty("--bar-h", `${$("bottombar").offsetHeight}px`);
+  root.setProperty("--dock-h", `${barHeight()}px`);
   root.setProperty("--sheet-h", `${sheet}px`);
   bus.emit("insets");
 }
@@ -72,9 +76,11 @@ export function toggleSheet(name, force, snap = "half") {
 }
 
 function paintBar() {
-  $("m-nav").setAttribute("aria-pressed", String(current === "nav"));
-  $("m-inspect").setAttribute("aria-pressed", String(current === "inspector"));
-  $("toggle-source").setAttribute("aria-pressed", String(current === "source"));
+  const nav = current === "nav";
+  $("m-nav").setAttribute("aria-pressed", String(nav && currentTab() !== "issues"));
+  $("m-issues").setAttribute("aria-pressed", String(nav && currentTab() === "issues"));
+  $("m-map").setAttribute("aria-pressed", String(!current && !paletteOpen()));
+  $("m-search").setAttribute("aria-pressed", String(paletteOpen()));
 }
 
 /** Drag the grip: the sheet follows the finger; on release it rests at a snap or is dismissed. */
@@ -113,27 +119,19 @@ function grip(name) {
   });
 }
 
-function button(id, glyph, label, run) {
+function button(id, name, label, run) {
   const b = $(id);
-  b.replaceChildren(h("span", { className: "glyph", textContent: glyph }), h("span", { className: "cap", textContent: label }));
+  b.replaceChildren(h("span", { className: "glyph" }, icon(name, 22)), h("span", { className: "cap", textContent: label }));
   b.addEventListener("click", run);
 }
 
-function menuGroups() {
-  const tools = h("div", { className: "menu-group mobile-only", role: "group", "aria-label": "Tools" });
-  for (const name of Object.keys(TOOLS)) {
-    const b = h("button", { type: "button", className: "toggle", id: `m-tool-${name}`, textContent: TOOL_NAMES[name] });
-    b.addEventListener("click", () => {
-      setTool(name);
-      bus.emit("menu-close");
-    });
-    tools.append(b);
+function tab(name) {
+  if (current === "nav" && currentTab() === name) closeSheet();
+  else {
+    showTab(name);
+    openSheet("nav", "half");
   }
-  const edit = h("div", { className: "menu-group mobile-only", role: "group", "aria-label": "Edit" });
-  const redo = h("button", { type: "button", className: "toggle", id: "m-redo", textContent: "Redo" });
-  redo.addEventListener("click", () => $("redo").click());
-  edit.append(redo);
-  $("menu-pop").append(tools, edit);
+  paintBar();
 }
 
 function hint() {
@@ -145,7 +143,6 @@ function hint() {
   bus.on("tool", (tool) => {
     pill.hidden = !store.mobile || tool === "select";
     text.textContent = HINTS[tool] ?? "";
-    for (const name of Object.keys(TOOLS)) $(`m-tool-${name}`)?.setAttribute("aria-pressed", String(name === tool));
   });
 }
 
@@ -154,17 +151,19 @@ export function initMobile() {
   store.mobile = query.matches;
   document.body.classList.toggle("phone", store.mobile);
   for (const name of Object.keys(SHEETS)) grip(name);
-  button("m-fit", "⤢", "Fit", () => bus.emit("fit"));
-  button("m-out", "−", "Out", () => bus.emit("zoom-by", 1 / 1.6));
-  button("m-in", "+", "In", () => bus.emit("zoom-by", 1.6));
-  button("m-nav", "☰", "Outline", () => toggleSheet("nav"));
-  button("m-inspect", "ⓘ", "Inspect", () => toggleSheet("inspector", undefined, store.sel ? "peek" : "half"));
-  button("m-undo", "↶", "Undo", () => $("undo").click());
-  menuGroups();
+  button("m-map", "map", "Map", () => {
+    if (paletteOpen()) closePalette();
+    else if (current) closeSheet();
+    else bus.emit("fit");
+    paintBar();
+  });
+  button("m-search", "search", "Search", () => openPalette());
+  button("m-issues", "issues", "Issues", () => tab("issues"));
+  button("m-nav", "outline", "Outline", () => tab("outline"));
+  button("m-undo", "undo", "Undo", () => $("undo").click());
   hint();
   bus.on("state", () => {
     $("m-undo").disabled = !store.history.canUndo;
-    $("m-redo").disabled = !store.history.canRedo;
     measure();
   });
   bus.on("selection", ({ sel }) => {
@@ -196,5 +195,13 @@ export function initMobile() {
   // why: Safari zooms the page on a pinch whatever the viewport says; the map handles pinches itself.
   document.addEventListener("gesturestart", (e) => e.preventDefault());
   new ResizeObserver(measure).observe($("topbar"));
+  new ResizeObserver(measure).observe($("review"));
+  bus.on("palette", paintBar);
+  bus.on("tab", paintBar);
+  bus.on("open-changes", () => {
+    showTab("changes");
+    if (store.mobile) openSheet("nav", "half");
+  });
+  bus.on("close-source", () => closeSheet());
   measure();
 }

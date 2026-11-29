@@ -139,6 +139,55 @@ const FILES: &[(&str, Asset)] = &[
             body: include_str!("ui/app.css"),
         },
     ),
+    (
+        "fixes.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/fixes.js"),
+        },
+    ),
+    (
+        "palette.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/palette.js"),
+        },
+    ),
+    (
+        "icons.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/icons.js"),
+        },
+    ),
+    (
+        "chrome.css",
+        Asset {
+            content_type: CSS,
+            body: include_str!("ui/chrome.css"),
+        },
+    ),
+    (
+        "layout.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/layout.js"),
+        },
+    ),
+    (
+        "tokens.css",
+        Asset {
+            content_type: CSS,
+            body: include_str!("ui/tokens.css"),
+        },
+    ),
+    (
+        "canvas.css",
+        Asset {
+            content_type: CSS,
+            body: include_str!("ui/canvas.css"),
+        },
+    ),
 ];
 
 /// The file served at `/ui/<name>`, if the list holds it. Nothing outside the list is served, so

@@ -1,7 +1,10 @@
-// The boxes of the map: open frames, closed tiles and node cards. Each draw function returns
-// `{ g, update(k) }`; `update` re-sizes the text for the zoom so labels stay readable.
+// The boxes of the map: open frames, closed tiles and node cards. Each draw function returns a
+// record `{ g, tg, put(x, y), update(k), tip() }`: `g` is the body, drawn under the arrows, and `tg`
+// the text over them. `update` lays the text out in screen px for the zoom (see layout.js), so a
+// label is never drawn outside its box.
 
-import { fitName, labelFit, nodeDetail, shortName } from "./geom.js";
+import { nodeDetail, plural, within } from "./geom.js";
+import { ellipsize, footerPlan, healthOf, layoutHeader, layoutInline, miniatures, splitLabel, worse } from "./layout.js";
 
 const NS = "http://www.w3.org/2000/svg";
 let uid = 0;
@@ -25,276 +28,308 @@ export function h(tag, props = {}, ...children) {
   return node;
 }
 
+let context = null;
+let family = "";
+const widths = new Map();
+
+/** The width in px of `text` as the map draws it, measured on a canvas in the page's own font. */
+export function measure(text, size, bold = false) {
+  if (!context) {
+    context = document.createElement("canvas").getContext("2d");
+    family = getComputedStyle(document.body).getPropertyValue("--font").trim() || "sans-serif";
+  }
+  const key = `${bold ? 6 : 4}|${size}|${text}`;
+  let width = widths.get(key);
+  if (width === undefined) {
+    context.font = `${bold ? 600 : 400} ${size}px ${family}`;
+    width = context.measureText(text).width;
+    if (widths.size > 4000) widths.clear();
+    widths.set(key, width);
+  }
+  return width;
+}
+
 const px = (n) => Math.round(n * 100) / 100;
 const place = (g, x, y) => (g.style.transform = `translate(${px(x)}px, ${px(y)}px)`);
 
-function text(cls, content = "") {
-  const t = svg("text", { class: cls });
-  t.textContent = content;
-  return t;
+function text(cls) {
+  return svg("text", { class: cls, style: "display:none" });
 }
 
-function setText(t, content, size, x, y, anchor = "middle") {
-  t.textContent = content;
-  t.setAttribute("font-size", px(size));
-  t.setAttribute("x", px(x));
-  t.setAttribute("y", px(y));
-  t.setAttribute("text-anchor", anchor);
-  t.style.display = "";
+/** Sets a text from a layout `spec` (screen px), at world scale `k`, or hides it. */
+function put(node, spec, k, anchor = "start") {
+  if (!spec) return void (node.style.display = "none");
+  node.textContent = spec.text;
+  node.setAttribute("font-size", px(spec.size / k));
+  node.setAttribute("x", px(spec.x / k));
+  node.setAttribute("y", px(spec.baseline / k));
+  node.setAttribute("text-anchor", anchor);
+  node.style.display = "";
 }
 
-const hide = (...nodes) => nodes.forEach((n) => (n.style.display = "none"));
+const meterTone = (m) => {
+  const ratio = m.actual / Math.max(1, m.limit);
+  return ratio > 1 ? "bad" : ratio >= 0.85 ? "warn" : "";
+};
 
-function meterClass(meter) {
-  const ratio = meter.actual / Math.max(1, meter.limit);
-  return ratio > 1 ? "red" : ratio >= 0.85 ? "amber" : "";
-}
-
-/** The shared frame of an item: a group at its place with its rect. */
-function box(item, kind, rectClass, radius, from) {
+/** The shared frame of an item: body and text groups at their place, with the body rect. */
+function frame(item, kind, from) {
   const g = svg("g", { class: `item ${kind}`, "data-id": item.id, "data-kind": kind });
-  const rect = svg("rect", { class: rectClass, width: item.w, height: item.h, rx: radius });
+  const tg = svg("g", { class: `item-top ${kind}`, "data-id": item.id });
+  const rect = svg("rect", { class: `box ${kind}-box`, width: item.w, height: item.h });
   g.append(rect);
-  place(g, from?.x ?? item.x, from?.y ?? item.y);
-  if (from) requestAnimationFrame(() => requestAnimationFrame(() => place(g, item.x, item.y)));
-  return { g, rect };
+  const rec = {
+    g,
+    tg,
+    rect,
+    tipLines: null,
+    put(x, y) {
+      place(g, x, y);
+      place(tg, x, y);
+    },
+    tip: () => rec.tipLines,
+  };
+  rec.put(from?.x ?? item.x, from?.y ?? item.y);
+  if (from) requestAnimationFrame(() => requestAnimationFrame(() => rec.put(item.x, item.y)));
+  return rec;
 }
 
-/** An open boundary: a frame with its title in the top band. */
-export function drawFrame(c, from) {
-  const { g } = box(c, "frame", "cont-box", 8, from);
+/** A 3 px bar on the left edge, in the tone of the item, clipped to its rounded corners. */
+function healthBar(rec, item) {
+  const id = `clip-${(uid += 1)}`;
+  const clip = svg("rect", { width: item.w, height: item.h });
+  const bar = svg("rect", { class: "health", width: 0, height: item.h, "clip-path": `url(#${id})`, style: "display:none" });
+  rec.g.append(svg("clipPath", { id }, clip), bar);
+  return (k, tone, radius) => {
+    clip.setAttribute("rx", px(radius / k));
+    bar.style.display = tone === "ok" ? "none" : "";
+    bar.setAttribute("width", px(3 / k));
+    bar.setAttribute("class", `health ${tone}`);
+  };
+}
+
+/** The pill with a finding count at the top-right; returns its width in px, or 0 when hidden. */
+function findingBadge(item, host) {
+  const box = svg("rect", { class: "find-box" });
+  const label = svg("text", { class: "find-text", "text-anchor": "middle" });
+  const g = svg("g", { class: "find-g", style: "display:none" }, box, label);
+  host.append(g);
+  return (k, count, w, h, inset) => {
+    const show = count > 0 && w >= 72 && h >= 32;
+    g.style.display = show ? "" : "none";
+    if (!show) return 0;
+    const word = count > 99 ? "99+" : String(count);
+    const width = 14 + word.length * 6.5;
+    box.setAttribute("x", px((w - inset - width) / k));
+    box.setAttribute("y", px(inset / k));
+    box.setAttribute("width", px(width / k));
+    box.setAttribute("height", px(16 / k));
+    box.setAttribute("rx", px(8 / k));
+    label.textContent = word;
+    label.setAttribute("font-size", px(11 / k));
+    label.setAttribute("x", px((w - inset - width / 2) / k));
+    label.setAttribute("y", px((inset + 11.8) / k));
+    return width + 8;
+  };
+}
+
+const padOf = (w) => (w >= 200 ? 12 : w >= 100 ? 8 : 4);
+
+/** Fills the title and description texts from a header layout. */
+function paintHeader(nodes, lay, k) {
+  put(nodes.title, lay.title && { ...lay.title }, k);
+  nodes.lines.forEach((t, i) => put(t, lay.lines[i] && { ...lay.lines[i], size: lay.descSize }, k));
+}
+
+/** An open boundary: a frame with its title and purpose in the top band. */
+export function drawFrame(c, ctx, from) {
+  const rec = frame(c, "frame", from);
   const title = text("ttl");
-  g.append(title);
-  const label = c.lines.join(" ");
-  return {
-    g,
-    update(k) {
-      const fit = fitName({ names: [label, shortName(label), c.id], width: c.w - 16, height: 26, k, ideal: 14, maxWorld: 44 });
-      title.classList.toggle("outside", fit.outside);
-      setText(title, fit.text, fit.size, 12, fit.outside ? -fit.size * 0.3 : 6 + fit.size * 0.85, "start");
-    },
+  const desc = text("sub");
+  rec.tg.append(title, desc);
+  const { title: name, desc: purpose } = splitLabel(ctx.model.decl.get(c.id)?.label ?? c.lines.join(" "));
+  const kids = [...ctx.model.atlas.nodes, ...ctx.model.atlas.containers].filter((n) => n.parent === c.id);
+  const band = kids.length ? Math.min(...kids.map((n) => n.y)) - c.y : 30;
+  rec.update = (k) => {
+    rec.rect.setAttribute("rx", px(Math.min(10, (c.w * k) / 4, (c.h * k) / 4) / k));
+    const lay = layoutInline({ title: name || c.id, desc: purpose, w: c.w * k, band: Math.min(band * k, 32), measure });
+    put(title, lay.title, k);
+    put(desc, lay.desc, k);
+    rec.tipLines = lay.tooltip ? [{ head: name }, ...(purpose ? [{ dim: purpose }] : [])] : null;
   };
+  return rec;
 }
 
-/** A closed boundary: one tile with its title and what is inside. */
-export function drawTile(c, from) {
-  const { g } = box(c, "tile", "tile-box", 10, from);
-  const title = text("ttl tile-ttl");
-  const sub = text("sub");
-  const worst = text("sub mute");
-  const track = svg("rect", { class: "track", rx: 1 });
-  const bar = svg("rect", { class: "bar", rx: 1 });
-  const badge = svg("g", { class: "badge-g" }, svg("rect", { class: "badge-box", rx: 7 }), text("badge"));
-  g.append(title, sub, worst, track, bar, badge);
-  const s = c.summary;
-  const label = c.lines.join(" ");
-  const counts = `${s.nodes} node${s.nodes === 1 ? "" : "s"}${s.findings ? ` · ${s.findings} finding${s.findings === 1 ? "" : "s"}` : ""}`;
-  const meter = s.worst_meter;
-  const meterText = meter ? `${meter.meter} ${meter.actual}/${meter.limit} · ${meter.node}` : "";
-  return {
-    g,
-    update(k) {
-      hide(title, sub, worst, track, bar, badge);
-      const t = fitName({ names: [label, shortName(label), c.id], width: c.w - 20, height: c.h * 0.7, k, ideal: 17, maxWorld: c.h * 0.55 });
-      title.classList.toggle("outside", t.outside);
-      if (t.outside) return setText(title, t.text, t.size, c.w / 2, -t.size * 0.3);
-      const a = labelFit({ text: counts, width: c.w - 20, k, ideal: 12, maxWorld: t.size * 0.8 });
-      const b = labelFit({ text: meterText, width: c.w - 20, k, ideal: 11, maxWorld: t.size * 0.7 });
-      // why: the block of lines must fit the tile, so the meter line goes first, then the counts.
-      const heights = [t.size * 1.25, a.visible ? a.size * 1.5 : 0, meter && b.visible ? b.size * 2.4 : 0];
-      if (heights.reduce((x, r) => x + r, 0) > c.h * 0.92) heights[2] = 0;
-      if (heights.reduce((x, r) => x + r, 0) > c.h * 0.92) heights[1] = 0;
-      const rows = heights;
-      let y = (c.h - rows.reduce((x, r) => x + r, 0)) / 2;
-      setText(title, t.text, t.size, c.w / 2, (y += t.size));
-      y += t.size * 0.25;
-      if (rows[1]) setText(sub, counts, a.size, c.w / 2, (y += a.size * 1.35));
-      if (rows[2]) {
-        setText(worst, meterText, b.size, c.w / 2, (y += b.size * 1.5));
-        const width = Math.min(c.w * 0.6, 160 / k);
-        const height = Math.max(2, 3 / k);
-        const at = { x: (c.w - width) / 2, y: y + b.size * 0.45, height };
-        track.setAttribute("x", px(at.x));
-        track.setAttribute("y", px(at.y));
-        track.setAttribute("width", px(width));
-        track.setAttribute("height", px(height));
-        bar.setAttribute("x", px(at.x));
-        bar.setAttribute("y", px(at.y));
-        bar.setAttribute("width", px(Math.min(1, meter.ratio) * width));
-        bar.setAttribute("height", px(height));
-        bar.setAttribute("class", `bar ${meterClass(meter)}`);
-        for (const n of [track, bar]) n.style.display = "";
-      }
-      if (s.findings) {
-        const size = Math.min(14 / k, 30);
-        const word = String(s.findings);
-        const w = size * (0.9 + 0.55 * word.length);
-        badge.style.display = "";
-        const [r, tx] = badge.children;
-        r.setAttribute("x", px(c.w - w - 8));
-        r.setAttribute("y", 8);
-        r.setAttribute("width", px(w));
-        r.setAttribute("height", px(size * 1.2));
-        r.setAttribute("rx", px(size * 0.6));
-        setText(tx, word, size * 0.8, c.w - w / 2 - 8, 8 + size * 0.9);
-      }
-    },
+/** A closed boundary: a header strip with its name and purpose over a miniature of what is inside. */
+export function drawTile(c, ctx, from) {
+  const rec = frame(c, "tile", from);
+  const { model } = ctx;
+  const { title: name, desc: purpose } = splitLabel(model.decl.get(c.id)?.label ?? c.lines.join(" "));
+  const inside = model.atlas.nodes.filter((n) => within(model, n.id, c.id));
+  const cells = svg("g", { class: "mini" });
+  const minis = miniatures(inside).map((m) => ({ m, el: svg("rect", { class: `cell ${m.tone}`, x: m.x - c.x, y: m.y - c.y, width: m.w, height: m.h }) }));
+  cells.append(...minis.map((x) => x.el));
+  for (const sub of model.atlas.containers.filter((b) => b.id !== c.id && within(model, b.id, c.id))) {
+    cells.append(svg("rect", { class: "cell-frame", x: sub.x - c.x, y: sub.y - c.y, width: sub.w, height: sub.h }));
+  }
+  rec.g.append(cells);
+  const kids = [...model.atlas.nodes, ...model.atlas.containers].filter((n) => n.parent === c.id);
+  const header = kids.length ? Math.min(...kids.map((n) => n.y)) - c.y : 0;
+  const tone = healthOf({ findings: c.summary.findings, meters: c.summary.worst_meter ? [c.summary.worst_meter] : [] });
+  const bar = healthBar(rec, c);
+  const strip = svg("path", { class: "strip", style: "display:none" });
+  const rule = svg("line", { class: "strip-rule", style: "display:none" });
+  const nodes = { title: text("ttl tile-ttl"), lines: [text("sub"), text("sub")] };
+  const foot = text("sub mute foot");
+  const meter = text(`sub foot-meter ${tone}`);
+  rec.tg.append(strip, rule, nodes.title, ...nodes.lines, foot, meter);
+  const badge = findingBadge(c, rec.tg);
+  const count = plural(c.summary.nodes, "node");
+  const worst = c.summary.worst_meter;
+  rec.update = (k) => {
+    const w = c.w * k;
+    const hh = c.h * k;
+    const radius = Math.min(10, w / 4, hh / 4);
+    rec.rect.setAttribute("rx", px(radius / k));
+    bar(k, tone, radius);
+    for (const { m, el } of minis) {
+      const r = Math.min(3 / k, m.w / 4, m.h / 4);
+      el.setAttribute("rx", px(r));
+    }
+    const pad = padOf(w);
+    const reserveRight = badge(k, c.summary.findings, w, hh, 8);
+    const small = hh < 72;
+    const padY = small ? 6 : pad >= 12 ? 10 : pad;
+    const lay = layoutHeader({
+      title: name || c.id, desc: purpose, w, h: hh, measure, sizes: small ? [13, 12, 11] : [15, 13, 12, 11], pad, padY, reserveRight,
+      descLimit: hh * 0.6, maxLines: 2,
+    });
+    paintHeader(nodes, lay, k);
+    const shown = lay.title !== null;
+    const sh = shown ? Math.min(hh, lay.bottom + Math.min(padY, 8)) : 0;
+    const body = hh - sh;
+    strip.style.display = shown ? "" : "none";
+    rule.style.display = shown && body >= 12 ? "" : "none";
+    // why: the miniature is squeezed into the part below the strip, so no cell is cut by it.
+    const gap = 6;
+    const squeeze = shown && header > 0 ? Math.max(0.05, (body - gap) / k / Math.max(1, c.h - header)) : 1;
+    cells.setAttribute("transform", shown && header > 0 ? `translate(0 ${px((sh + gap) / k - header * squeeze)}) scale(1 ${px(squeeze)})` : "");
+    cells.style.display = body >= 12 || !shown ? "" : "none";
+    if (shown) {
+      const r = Math.min(radius, sh) / k;
+      const W = c.w;
+      const H = sh / k;
+      strip.setAttribute("d", `M0 ${px(H)} V${px(r)} Q0 0 ${px(r)} 0 H${px(W - r)} Q${W} 0 ${W} ${px(r)} V${px(H)} Z`);
+      for (const [attr, value] of Object.entries({ x1: 0, x2: W, y1: px(H), y2: px(H) })) rule.setAttribute(attr, value);
+      const room = body;
+      const x = pad;
+      const base = hh - Math.min(pad, 8) - 3;
+      const showCount = room >= 64 && w >= 96;
+      put(foot, showCount && { text: count, size: 11, x, baseline: base }, k);
+      const stat = worst && tone !== "ok" ? `${worst.meter} ${worst.actual}/${worst.limit}` : "";
+      const left = w - 2 * pad - measure(count, 11) - 12;
+      const fit = stat ? ellipsize(stat, left, measure, 11) : null;
+      put(meter, showCount && fit && fit.chars >= 6 && { text: fit.text, size: 11, x: w - pad, baseline: base }, k, "end");
+    } else {
+      for (const t of [foot, meter]) t.style.display = "none";
+    }
+    rec.tipLines = lay.tooltip || !shown ? [{ head: name || c.id }, ...(purpose ? [{ dim: purpose }] : []), { dim: count }] : null;
   };
-}
-
-function trim(word, chars) {
-  return word.length > chars ? `${word.slice(0, Math.max(1, chars - 1))}…` : word;
+  return rec;
 }
 
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
-/** A node card: its label, meters and, close up, its files, interface and packages. */
+/** A node card: title and purpose on top, meters in the footer and, close up, files, interface and packages. */
 export function drawNode(n, ctx, from) {
-  const { g } = box(n, "node", "node-box", 6, from);
-  const clip = `clip-${(uid += 1)}`;
-  g.append(svg("clipPath", { id: clip }, svg("rect", { width: n.w, height: n.h, rx: 6 })));
-  const label = svg("g", { class: "lbls" });
-  const meters = svg("g", { class: "meters" });
-  const street = svg("g", { class: "street", "clip-path": `url(#${clip})` });
-  const badge = svg("g", { class: "badge-g" }, svg("rect", { class: "badge-box" }), text("badge"));
-  g.append(label, meters, street, badge);
+  const rec = frame(n, "node", from);
+  const bar = healthBar(rec, n);
+  const { title: name, desc: purpose } = splitLabel(ctx.model.decl.get(n.id)?.label ?? n.lines.join(" "));
+  const nodes = { title: text("ttl"), lines: [text("sub"), text("sub")] };
+  const foot = svg("g", { class: "foot" });
+  const cols = svg("g", { class: "cols" });
+  rec.tg.append(nodes.title, ...nodes.lines, cols, foot);
+  const badge = findingBadge(n, rec.tg);
   const brief = ctx.model.brief.get(n.id);
   const state = { info: null };
-  const barsTop = 8 + 17 * n.lines.length + 3;
   const detailsOf = () => {
     const files = (state.info?.files ?? []).map(baseName);
     const symbols = [...new Set((state.info?.interface ?? []).map((i) => i.symbol ?? i.name).filter(Boolean))];
     const packages = (brief?.packages ?? state.info?.node?.packages ?? []).map((p) => `${p.name} ${p.count}`);
-    return [
-      ["files", files, n.files],
-      ["interface", symbols, symbols.length],
-      ["packages", packages, packages.length],
-    ];
+    return [["files", files, n.files], ["interface", symbols, symbols.length], ["packages", packages, packages.length]];
   };
-  const api = {
-    g,
-    wantsInfo: false,
-    setInfo(info) {
-      state.info = info;
-    },
-    update(k) {
-      const mode = nodeDetail(n.w * k);
-      label.replaceChildren();
-      meters.replaceChildren();
-      street.replaceChildren();
-      api.wantsInfo = mode === "street";
-      const bar = ctx.flags.meters ? n.meters : [];
-      if (mode === "street") return drawStreet(k);
-      // label: the wrapped lines in their slots, or the id alone when those would be too small
-      const widest = Math.max(...n.lines.map((l) => l.length));
-      const multi = labelFit({ text: "x".repeat(widest), width: n.w - 8, height: 17, k, ideal: 14, maxWorld: 13, min: 11 });
-      if (multi.visible) {
-        n.lines.forEach((line, i) => {
-          const t = text("lbl");
-          setText(t, line, multi.size, n.w / 2, 8 + 17 * i + 8.5 + multi.size * 0.35);
-          label.append(t);
-        });
-      } else {
-        const full = n.lines.join(" ");
-        const one = fitName({ names: [full, shortName(full), n.id], width: n.w, height: n.h * 0.7, k, ideal: 14, maxWorld: 34 });
-        const t = text(`lbl id${one.outside ? " outside" : ""}`);
-        setText(t, one.text, one.size, n.w / 2, one.outside ? -one.size * 0.3 : n.h * 0.42 + one.size * 0.35);
-        label.append(t);
-      }
-      if (mode === "plain" && k >= 0.8) bar.forEach((m, i) => meters.append(...meterBar(m, i, n, barsTop + i * 9, false)));
-      else if (mode === "plain") {
-        // why: far out, one bar for the meter closest to its limit, and only when it is a warning.
-        const worst = [...bar].sort((a, b) => b.actual / Math.max(1, b.limit) - a.actual / Math.max(1, a.limit))[0];
-        if (worst && meterClass(worst)) meters.append(...meterBar(worst, 0, n, n.h - 9, false));
-      }
-      else if (mode === "meters") bar.forEach((m, i) => meters.append(...meterBar(m, i, n, barsTop + i * 9, true)));
-      drawBadge(k);
-    },
+  rec.wantsInfo = false;
+  rec.setInfo = (info) => {
+    state.info = info;
   };
-  function drawBadge(k) {
-    badge.style.display = n.findings ? "" : "none";
-    if (!n.findings) return;
-    const size = Math.min(12, Math.max(9, 11 / k));
-    const [r, t] = badge.children;
-    const word = String(n.findings);
-    const w = size * (0.9 + 0.55 * word.length);
-    r.setAttribute("x", px(n.w - w - 4));
-    r.setAttribute("y", -size * 0.5);
-    r.setAttribute("width", px(w));
-    r.setAttribute("height", px(size * 1.2));
-    r.setAttribute("rx", px(size * 0.6));
-    setText(t, word, size * 0.8, n.w - w / 2 - 4, size * 0.4);
-  }
-  function drawStreet(k) {
-    const f1 = 15 / k;
-    const f2 = 10.5 / k;
-    const head = text("lbl street-ttl");
-    setText(head, n.lines.join(" "), f1, 8, 4 + f1, "start");
-    street.append(head);
-    let y = 4 + f1 * 1.5;
-    if (ctx.flags.meters && n.meters.length) {
-      const line = text("sub");
-      line.setAttribute("font-size", px(f2));
-      line.setAttribute("x", 8);
-      line.setAttribute("y", px((y += f2)));
-      n.meters.forEach((m, i) => {
-        const span = svg("tspan", { class: meterClass(m) ? `m-${meterClass(m)}` : "" });
-        span.textContent = `${i ? "  ·  " : ""}${m.name} ${m.actual}/${m.limit}`;
-        line.append(span);
-      });
-      street.append(line);
-      y += f2 * 0.8;
-    }
-    const cols = detailsOf();
-    const width = (n.w - 16) / 3;
-    const step = f2 * 1.3;
-    const rows = Math.max(1, Math.floor((n.h - y - 2) / step) - 1);
-    const chars = Math.max(4, Math.floor((width - 4) / (f2 * 0.56)));
-    cols.forEach(([name, items, total], c) => {
-      const x = 8 + c * width;
-      const h = text("sub mute street-col");
-      setText(h, `${name} ${total}`, f2, x, y + step, "start");
-      street.append(h);
-      const shown = items.length > rows ? rows - 1 : items.length;
-      items.slice(0, Math.max(0, shown)).forEach((item, i) => {
-        const t = text("sub");
-        setText(t, trim(item, chars), f2, x, y + step * (i + 2), "start");
-        street.append(t);
-      });
-      if (items.length > shown) {
-        const more = text("sub mute");
-        setText(more, `+${items.length - Math.max(0, shown)} more`, f2, x, y + step * (Math.max(0, shown) + 2), "start");
-        street.append(more);
-      } else if (!items.length && !state.info && c < 2) {
-        const wait = text("sub mute");
-        setText(wait, "loading…", f2, x, y + step * 2, "start");
-        street.append(wait);
-      }
-    });
-    drawBadge(k);
-  }
-  return api;
+  rec.update = (k) => {
+    const w = n.w * k;
+    const hh = n.h * k;
+    const radius = Math.min(6, w / 4, hh / 4);
+    const meters = ctx.flags.meters ? n.meters : [];
+    const tone = worse(healthOf({ findings: n.findings, meters }), "ok");
+    rec.rect.setAttribute("rx", px(radius / k));
+    bar(k, tone, radius);
+    const pad = padOf(w);
+    const street = nodeDetail(w) === "street" && hh >= 110;
+    rec.wantsInfo = street;
+    const plan = footerPlan(w, hh, meters);
+    const reserveRight = badge(k, n.findings, w, hh, 8);
+    const lay = layoutHeader({ title: name || n.id, desc: purpose, w, h: hh, measure, sizes: [13, 12, 11], pad, padY: pad >= 12 ? 10 : pad, reserve: plan.reserve, reserveRight, maxLines: 2 });
+    paintHeader(nodes, lay, k);
+    foot.replaceChildren();
+    cols.replaceChildren();
+    if (plan.mode !== "none" && lay.title) paintMeters(foot, plan, w, hh, pad, k);
+    if (street && lay.title) paintColumns(cols, detailsOf(), state.info, { w, hh, pad, top: lay.bottom + 10, bottom: hh - plan.reserve - 8, k });
+    rec.tipLines = lay.tooltip || !lay.title ? [{ head: name || n.id }, ...(purpose ? [{ dim: purpose }] : [])] : null;
+  };
+  return rec;
 }
 
-/** A meter as svg.rs draws it: a track and a bar; with `named`, its name and value as well. */
-function meterBar(m, index, n, y, named) {
-  const x = 12;
-  const width = n.w - 24;
-  const share = Math.min(1, m.actual / Math.max(1, m.limit));
-  const cls = meterClass(m);
-  const parts = [];
-  if (named) {
-    const name = text("sub mute");
-    setText(name, m.name, 5, x, y + 4.6, "start");
-    const value = text(`sub ${cls ? `m-${cls}` : ""}`);
-    setText(value, `${m.actual} / ${m.limit}`, 5, x + width, y + 4.6, "end");
-    parts.push(name, value);
-    y += 5.4;
-  }
-  const height = named ? 2.4 : 4;
-  parts.push(
-    svg("rect", { class: "track", x, y, width, height, rx: height / 2 }),
-    svg("rect", { class: `bar ${cls}`, x, y, width: px(width * share), height, rx: height / 2 }),
-  );
-  return parts;
+/** The meter bars of a card footer; captioned bars when there is room for the words. */
+function paintMeters(foot, plan, w, hh, pad, k) {
+  const gap = 8;
+  const slot = (w - 2 * pad - gap * (plan.meters.length - 1)) / plan.meters.length;
+  plan.meters.forEach((m, i) => {
+    const x = pad + i * (slot + gap);
+    const share = Math.min(1, m.actual / Math.max(1, m.limit));
+    const tone = meterTone(m);
+    const y = hh - 11;
+    foot.append(
+      svg("rect", { class: "track", x: px(x / k), y: px(y / k), width: px(slot / k), height: px(3 / k), rx: px(1.5 / k) }),
+      svg("rect", { class: `bar ${tone}`, x: px(x / k), y: px(y / k), width: px((slot * share) / k), height: px(3 / k), rx: px(1.5 / k) }),
+    );
+    if (plan.mode !== "captions") return;
+    const caption = text(`sub foot-meter ${tone}`);
+    const cut = ellipsize(`${m.name} ${m.actual}/${m.limit}`, slot, measure, 11);
+    if (cut.chars >= 6) put(caption, { text: cut.text, size: 11, x, baseline: hh - 17 }, k);
+    foot.append(caption);
+  });
+}
+
+/** Files, interface and packages in columns, as many rows as the card has height for. */
+function paintColumns(host, columns, info, { w, pad, top, bottom, k }) {
+  const step = 15;
+  const rows = Math.floor((bottom - top) / step) - 1;
+  if (rows < 1) return;
+  const gap = 12;
+  const width = (w - 2 * pad - 2 * gap) / 3;
+  columns.forEach(([name, items, total], c) => {
+    const x = pad + c * (width + gap);
+    const head = text("sub mute col-head");
+    put(head, { text: `${name} ${total}`, size: 11, x, baseline: top + 11 }, k);
+    host.append(head);
+    const shown = items.length > rows ? rows - 1 : items.length;
+    items.slice(0, Math.max(0, shown)).forEach((item, i) => {
+      const t = text("sub");
+      put(t, { text: ellipsize(item, width, measure, 11).text, size: 11, x, baseline: top + 11 + step * (i + 1) }, k);
+      host.append(t);
+    });
+    const extra = items.length > shown;
+    if (extra || (!items.length && !info && c < 2)) {
+      const more = text("sub mute");
+      put(more, { text: extra ? `+${items.length - Math.max(0, shown)} more` : "loading…", size: 11, x, baseline: top + 11 + step * (Math.max(0, shown) + 1) }, k);
+      host.append(more);
+    }
+  });
 }
