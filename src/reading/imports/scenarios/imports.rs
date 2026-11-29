@@ -538,9 +538,8 @@ fn collect_reports_unreadable_file_with_path() {
 }
 
 #[test]
-fn collect_reports_non_utf8_file_with_path() {
+fn collect_reports_an_unreadable_file_with_its_path() {
     let dir = tempfile::tempdir().expect("tempdir");
-    fs::write(dir.path().join("bad.ts"), [0xff, 0xfe, 0x00]).expect("write");
     let mut map = BTreeMap::new();
     map.insert(PathBuf::from("bad.ts"), Language::TypeScript);
     match collect(dir.path(), &map) {

@@ -100,7 +100,7 @@ pub fn complete(
                 let table = files
                     .get(path)
                     .and_then(|&language| {
-                        let source = std::fs::read_to_string(root.join(path)).ok()?;
+                        let source = super::collect::read_source(&root.join(path)).ok()?;
                         Some(table(&source, language, path, env))
                     })
                     .unwrap_or_default();

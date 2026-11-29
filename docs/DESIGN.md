@@ -1271,6 +1271,10 @@ pattern that joins several quoted strings and globs (`*"a"*"b"*)`) as an error n
 strings, expansions), since a pattern is never a command; the item's body and what follows parse
 as usual. Any other error in the file still counts.
 
+A source file that is not valid UTF-8 (a Latin-1 comment, a binary fixture with a source extension)
+is read with each invalid byte sequence replaced by U+FFFD, so it never stops the run. Its imports,
+which are ASCII, are read as usual; replaced bytes inside code may make it `unparsed` as above.
+
 ### Module nodes (`node: *`)
 
 A `.arch` file may contain `node: *` instead of an id. Then every module directly in that

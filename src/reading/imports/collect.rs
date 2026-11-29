@@ -127,11 +127,10 @@ pub fn collect_with_facades(
     let results: Vec<Result<Collected, ImportsError>> = entries
         .par_iter()
         .map(|&(path, &language)| {
-            let source =
-                fs::read_to_string(root.join(path)).map_err(|source| ImportsError::Io {
-                    path: path.clone(),
-                    source,
-                })?;
+            let source = read_source(&root.join(path)).map_err(|source| ImportsError::Io {
+                path: path.clone(),
+                source,
+            })?;
             let imports = extract_in(&source, language, path, &env)?;
             let table = reexport::facade(&source, language, path, &env);
             Ok((path.clone(), imports, table))
@@ -147,4 +146,15 @@ pub fn collect_with_facades(
     reexport::complete(&mut tables, root, files, &env);
     reexport::apply(&mut imports, &tables, facades);
     Ok(imports)
+}
+
+/// The text of a source file. Bytes that are not UTF-8 (a Latin-1 comment, a binary fixture with a
+/// source extension) become U+FFFD, so one such file never stops the run and its imports, which are
+/// ASCII, are still read.
+pub(super) fn read_source(path: &Path) -> std::io::Result<String> {
+    let bytes = fs::read(path)?;
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(invalid) => String::from_utf8_lossy(invalid.as_bytes()).into_owned(),
+    })
 }

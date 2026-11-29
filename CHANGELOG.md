@@ -6,6 +6,7 @@
 - Go: an import of nothing in the repository is a package use: `stdlib` when the first path element has no `.` (named by it, so `net/http` is `net`), else `third-party`, named by the longest `require`d module of the file's `go.mod` that prefixes the path, or the path itself.
 - Go: the members used through an import (`store.Open()`, `store.Client`) are its symbols, under the alias or the last path element (the one before a `v2` suffix); a dot import uses the whole package and a blank import none. `*_test.go` files are test code.
 - Go: build constraints, `vendor/` rules, `internal/` visibility and the go tool's skipping of `testdata/` and `_` directories are not followed.
+- A source file that is not valid UTF-8 no longer stops `lint`, `init` and `brief` with `cannot read`: invalid bytes are replaced and its imports are read.
 - `.go` files are no longer counted as `not read` in the `lint` note and `brief`.
 
 ## 0.6.1 - 2026-11-26

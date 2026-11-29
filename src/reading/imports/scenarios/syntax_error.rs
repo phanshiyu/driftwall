@@ -94,3 +94,12 @@ fn a_shell_error_outside_a_case_pattern_is_still_unparsed() {
     ]);
     assert_eq!(skip_lines(&r.imports("scripts/a.sh")).len(), 1);
 }
+
+#[test]
+fn a_file_that_is_not_utf8_is_read_and_keeps_its_imports() {
+    let r = repo(&[("src/a.js", ""), ("src/b.js", "")]);
+    let mut bytes = b"import './b';\n// caf".to_vec();
+    bytes.extend([0xe9, 0xff, b'\n']);
+    std::fs::write(r.root().join("src/a.js"), bytes).expect("write");
+    assert_eq!(r.edges("src/a.js"), [(1, "src/b.js".to_owned())]);
+}
