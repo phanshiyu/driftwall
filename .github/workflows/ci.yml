@@ -33,10 +33,10 @@ jobs:
       - name: driftwall lints itself
         run: cargo run --locked --quiet -- lint . --strict
       - run: cargo doc --no-deps --locked
-      - name: studio UI unit tests
-        run: node --test src/studio/ui/test/
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: studio UI unit tests
+        run: node --test src/studio/ui/test/*.test.js
 
   deny:
     runs-on: ubuntu-latest
