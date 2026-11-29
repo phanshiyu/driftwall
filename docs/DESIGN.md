@@ -3230,7 +3230,8 @@ change is reported and the human approves it in review.
 
 ## Exit codes
 
-`0` clean. `1` violations. `2` tool error (bad diagram syntax, IO failure, bad arguments).
+`0` clean. `1` violations. `2` tool error (bad diagram syntax, IO failure, bad arguments). For
+`studio --propose`, `0` is an accepted proposal and `1` a rejected one or none in time, see "Studio".
 A failing lint is not an error, so `anyhow` is used only at the entry point and always maps to `2`.
 
 ## CLI surface
@@ -3244,6 +3245,7 @@ driftwall neighbors <NODE> [PATH] [--contract FILE] [--format text|json] [--file
 driftwall diff --base <REF> [PATH] [--contract FILE] [--format text|json] [--exit-code] [--baseline FILE]
 driftwall render [PATH] [--contract FILE] [--format mermaid|svg] [--depth N | --focus BOUNDARY] [--short-labels] [--built]
 driftwall render [PATH] [--contract FILE] (--update FILE.md | --check FILE.md)
+driftwall studio [PATH] [--contract FILE] [--port N] [--no-open] [--propose FILE|-] [--message TEXT] [--focus ID|A->B] [--timeout SECS]
 ```
 
 `--format json` is the agent interface. Every violation carries `kind`, `severity`, `at`
@@ -3688,6 +3690,124 @@ summary line, and its JSON gains a `blind_spots` object (the summary of `brief`,
 as its last key. Exit codes are those the findings decide, whatever the blind spots; SARIF is
 unchanged. `init` prints the same note line after the line that says what it wrote.
 
+## Studio
+
+`driftwall studio [PATH] [--contract FILE] [--port N] [--no-open] [--propose FILE|-] [--message TEXT]
+[--focus ID|A->B] [--timeout SECS]` serves a local editor of the contract: the drawing of "Drawing"
+with what the code says on it, the lint findings and the source, with every edit going through the
+ops of "Contract editing". The page itself (`src/studio/ui/`) is plain files embedded in the binary.
+The server is `src/studio/`; the module is `studio`, the page is `studio-ui`.
+
+### Command
+
+It binds `127.0.0.1` only, port `--port` (0 by default, so the system picks one), and prints
+`studio: http://127.0.0.1:PORT/#t=TOKEN` to stderr before the first scan, so a request that comes
+early waits in the socket. The browser is opened with `open` (macOS), `xdg-open` (Linux) or
+`cmd /c start ""` (Windows) unless `--no-open`; a failure to open is ignored. Without `--propose` it
+serves until it is stopped. Ctrl-C ends it by the default signal handling, so the shell sees 130,
+not 0. The contract must exist and parse at start. `--message`, `--focus` and `--timeout` need
+`--propose`.
+
+### Security
+
+It writes files, so a request must prove it is wanted.
+
+- The token is 128 bits from the operating system's random source, as hex, and lives in the URL
+  fragment, which a browser never sends to a server. Every `/api/*` request needs it in
+  `X-Driftwall-Token`; it is compared in constant time. A wrong or missing token is `401`.
+- `Host` must be `127.0.0.1:PORT` or `localhost:PORT`, else `403`. A page that rebinds its own DNS
+  name to 127.0.0.1 sends its own name and is refused. This is checked first, on every path.
+- No CORS header is ever sent, so another origin cannot read an answer.
+- A `POST` must be `Content-Type: application/json` (`415`) and at most 1 MiB (`413`); a body that is
+  not the JSON an endpoint expects is `400`.
+- The only file written is the contract: a temporary file in its directory, then a rename. The text
+  is written as it is, so a CRLF file stays CRLF (the ops keep line ends, see "Contract editing").
+  The studio never writes anything else, and never in the directory of a file it does not own.
+- Requests are handled one at a time; a background thread only recomputes the stamp below.
+
+### Files
+
+`GET /` is `index.html`. `GET /ui/<file>` is a file of an explicit list (`index.html`, `app.js`,
+`app.css`) with its content type; no path reaches any other file. Anything else is `404`. Neither
+needs the token, so the page can load before it has read the token from its fragment.
+
+### API
+
+All answers are JSON except `/api/svg`.
+
+| request | answer |
+| --- | --- |
+| `GET /api/version` | `{ "version" }`: 32 hex digits. The first 16 are a hash of the contract text, the last 16 a hash of the code stamp (and, in review mode, of the contract file on disk). |
+| `GET /api/state` | `{ version, contract_path, source, outline, lint, brief, drawing, parse_error, scan_error, stale, review }`, below. |
+| `GET /api/node/<id>` | the object `driftwall neighbors <id> --format json` prints, for the state now: the files, interface and import sites of a node. `404` for an id the contract does not declare. |
+| `POST /api/layout` `{ "collapsed": [id] }` | `{ "drawing" }` with those boundaries as one box, and remembers the set for `/api/state`. |
+| `POST /api/edit` `{ "base", "ops": [EditOp] }` | the new state, after the ops of "Contract editing" were applied to the text and written. |
+| `GET /api/svg` | `image/svg+xml`: `drawing::svg` of the drawing in `/api/state`. |
+| `POST /api/review/accept` `{ "base", "note" }`, `POST /api/review/reject` `{ "note" }` | review mode, below. |
+
+The **stamp** is the number of files a lint reads and the newest write time among them, with the
+size of the contract, recomputed every 2 s by one background thread with the walk a lint uses
+(`lint::scan_ownership`). So an edit of the code, or of the contract by anything else, changes the
+version; a page polls `/api/version` and reloads the state when it moves.
+
+`/api/state`:
+
+- `outline` is `diagram::outline`. `lint` and `brief` are exactly what `lint --format json` and
+  `brief --format json` print for the same scan, and `drawing` is `drawing::layout` of the contract
+  with the `render --format svg --built` overlay, honouring the collapsed set of the last
+  `/api/layout`. `atlas` is `drawing::atlas` with the same overlay: every level of the semantic
+  zoom, see "Atlas (semantic zoom)". `source` is the text.
+- When the text does not parse, `parse_error` is `{ line, message }` (`line` is 0 when the file has no
+  statement), `stale` is `true`, and `outline`, `lint`, `brief`, `drawing` and `atlas` are those of the last
+  text that did. A text that parses and cannot be scanned (a broken `.arch` file) is the same with
+  `scan_error`, a string, in place of `parse_error`. Both are `null` otherwise.
+- The state is computed once per version and kept; `/api/layout` drops it. `/api/node/<id>` is kept
+  per id for as long as the scan is the same.
+
+`/api/edit`: `base` is the version the client built its ops on. Only its contract part, the first 16
+digits, is compared with the current one, so a change of the code does not block an edit. A
+different contract is `409 { error, state }` and nothing is written. An op that fails, or does not
+read as an `EditOp`, is `422 { error, index }`, the 0-indexed op, and nothing is written.
+
+### Review mode
+
+`--propose FILE|-` is how an agent asks the user to confirm a contract change. The proposal, from
+`FILE` or from stdin for `-`, must parse, or the exit is `2` with the parse error. The studio then
+serves the proposal as the text: `/api/edit` changes only it, in memory, and the contract file is
+not touched until the user accepts. A missing contract file is allowed and counts as the empty
+contract. `lint`, `brief` and `drawing` are those of the proposal, scanned with `lint::observe_source`
+(the text comes from the studio, the findings still name the contract's own path).
+
+`state.review` is `{ message, focus, original_source, original_outline, changes, conflict }`:
+
+- `message` is `--message`, `focus` is `{ "node": id }` or `{ "from", "to" }` as `--focus` gave it,
+  both `null` when not given.
+- `original_source` and `original_outline` are the contract file as the studio found it.
+- `changes` is the `diff --format json` of the original against the proposal as it stands, as one
+  list: each entry of each list of that document, `{ "change": "<list>", ...fields }` (for example
+  `{ "change": "added_edges", "from", "to", "kind" }`); an entry that is a string is
+  `{ "change", "value" }`. A moved file is not part of it: that needs two scans.
+- `conflict` is `true` when the contract file differs from `original_source`.
+
+`POST /api/review/accept { base, note }` is `409` (with the state) when `conflict` is `true` or
+`base` is not the current proposal, and writes nothing. Otherwise it writes the proposal to the
+contract, answers `{ "ok": true }`, prints one JSON line to stdout and exits `0`:
+
+```
+{"decision":"accepted","edited":false,"note":"..","changes":[..]}
+```
+
+`edited` is whether the user changed the proposal, and `changes` are those of the original against
+the final text. `POST /api/review/reject { note }` answers, prints
+`{"decision":"rejected","note":"..","changes":[]}` and exits `1`. After `--timeout` seconds (1800
+by default) with no decision it prints `{"decision":"timeout"}` and exits `1`. A tool error, such as
+an unparsable proposal, a port that cannot be bound or a contract that cannot be read, is `2`, as
+everywhere. The two review endpoints are `404` outside review mode.
+
+The studio asks the entry point for what only `report` can render (the JSON of `lint`, `brief`,
+`neighbors` and `diff`, and the overlay `render --format svg --built` draws), because `report` is
+above `studio` in the layers. It does not depend on `report`; `cli` hands it the functions.
+
 ## Module map
 
 The contract for this repository is `architecture.mmd`, and `scripts/gate.sh` lints the repository
@@ -3708,7 +3828,9 @@ them and `cli` never touches `ownership`. `cli` also calls `diagram` directly fo
 reads the contract alone, and with `--built` asks `lint::scan_ownership` for the nodes that own a
 file, the one place that scans ownership for a lint, and hands that set to `diagram`. `drawing`
 (`src/drawing/`) lays a contract out and writes it as SVG; it depends on `contract` only, and `cli`
-fills its overlay from `lint::observe` and `views` for `render --format svg --built`.
+fills its overlay from `lint::observe` and `views` for `render --format svg --built`. `studio` serves
+the editor of "Studio"; `cli` hands it the JSON renderers of `report` and that overlay, so `studio`
+never depends on `report`.
 
 `ownership` picks the mechanism of "One mechanism per repository" in one place, `Mechanism::of`
 (maps when the contract has a `%% map` line, `.arch` tags otherwise), and every caller scans,

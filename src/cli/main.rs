@@ -11,6 +11,7 @@ mod locate;
 mod outcome;
 mod output;
 mod render;
+mod studio;
 mod svg;
 mod views;
 

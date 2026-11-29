@@ -846,12 +846,20 @@ fn this_repository_baselines_clean_without_its_contract() {
     let declared =
         driftwall::diagram::parse(&fs::read_to_string(root.join("architecture.mmd")).unwrap())
             .unwrap();
-    // why: init must rediscover the contract's modules at its split depth, three directories deep at most.
-    let mut expected: Vec<String> = declared
+    let dirs: Vec<_> = declared
         .maps
         .iter()
         .flat_map(|rule| rule.globs.iter())
         .filter_map(driftwall::contract::MapGlob::directory)
+        .collect();
+    // why: init must rediscover the contract's modules at its split depth, three directories deep at most; a mapped directory inside another mapped one (`src/studio/ui/` in `src/studio/`) is folded into it, since init splits a directory only where it holds no files of its own.
+    let mut expected: Vec<String> = dirs
+        .iter()
+        .filter(|dir| {
+            !dirs
+                .iter()
+                .any(|outer| outer != *dir && dir.starts_with(outer))
+        })
         .map(|dir| {
             dir.components()
                 .take(3)

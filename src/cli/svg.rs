@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::views::overview_of;
 use anyhow::{Result, bail};
 use driftwall::contract::{Contract, Edge};
 use driftwall::drawing::{self, DrawOptions, EdgeOverlay, Meter, NodeOverlay, Overlay};
 use driftwall::lint::{self, LintOptions, Observation};
 use driftwall::results::{EdgeStatus, Overview};
-use driftwall::views;
 
 use crate::args::RenderArgs;
 use crate::commands::Run;
@@ -61,17 +61,8 @@ fn at_depth(contract: &Contract, depth: u32) -> BTreeSet<String> {
 }
 
 /// What the scan says: edge status and sites, budgets, finding counts.
-fn overlay(observation: &Observation) -> Overlay {
-    let overview = views::overview(
-        &observation.contract,
-        &observation.ownership,
-        &observation.observed,
-        &observation.symbols,
-        &observation.report,
-        &observation.blind_spots,
-    );
-    let mut overview = views::with_packages(overview, &observation.packages);
-    views::attach_budgets(&mut overview, &observation.budgets);
+pub fn overlay(observation: &Observation) -> Overlay {
+    let overview = overview_of(observation);
     Overlay {
         edges: edges(&observation.contract, &overview),
         nodes: nodes(observation, &overview),

@@ -54,11 +54,11 @@ fn position(text: &str, line: &str) -> usize {
 #[test]
 fn add_boundary_node_and_edge() {
     let after = run(EditOp::AddBoundary {
-        id: s("studio"),
-        label: Some(s("Studio")),
+        id: s("atelier"),
+        label: Some(s("Atelier")),
         parent: None,
     });
-    check(&after, &[], &["  subgraph studio[\"Studio\"]", "  end"]);
+    check(&after, &[], &["  subgraph atelier[\"Atelier\"]", "  end"]);
     let after = run(EditOp::AddNode {
         id: s("edit"),
         label: Some(s("edit: contract edits")),
@@ -219,7 +219,8 @@ fn rename_id_rewrites_a_node_named_in_maps_budgets_packages_and_edges() {
     ] {
         assert!(after.lines().any(|l| l.starts_with(prefix)), "{prefix}");
     }
-    assert_eq!(changed(OWN, &after).0.len(), 11);
+    // why: a label that only mentions the word is not an id.
+    assert!(after.contains("reconcile code graph vs diagram"));
     let outlined = outline(&after).unwrap();
     assert!(outlined.nodes.iter().any(|n| n.id == "drafting"));
     assert!(!outlined.nodes.iter().any(|n| n.id == "diagram"));

@@ -26,6 +26,7 @@ mod witness {
     use driftwall::reading::imports::ImportsError;
     use driftwall::report::ReportError;
     use driftwall::results::BaselineError;
+    use driftwall::studio::StudioError;
     use driftwall::views::ViewsError;
 
     /// An error enum with one sample per variant and a variant-name list the compiler keeps whole.
@@ -141,6 +142,16 @@ mod witness {
         MapUnsupported,
     );
     witness!(ReportError: Serialize);
+    witness!(
+        StudioError: Read,
+        Contract,
+        Proposal,
+        Scan,
+        Focus,
+        Token,
+        Bind,
+        Serve,
+    );
 
     /// Every error type the guard covers, by name. `every_error_type_is_covered` compares it with
     /// the source tree.
@@ -158,6 +169,7 @@ mod witness {
         ViewsError::TYPE,
         InitError::TYPE,
         ReportError::TYPE,
+        StudioError::TYPE,
     ];
 
     fn io_error() -> io::Error {
@@ -532,6 +544,21 @@ mod witness {
         }
     }
 
+    impl Build for StudioError {
+        fn build() -> Vec<Self> {
+            vec![
+                Self::Read(io_error()),
+                Self::Contract(LintError::Ownership(ownership_error())),
+                Self::Proposal(diagram_error()),
+                Self::Scan("the cause".to_owned()),
+                Self::Focus("a->".to_owned()),
+                Self::Token(getrandom::Error::UNSUPPORTED),
+                Self::Bind(Box::new(io_error())),
+                Self::Serve(io_error()),
+            ]
+        }
+    }
+
     /// Panics naming the first error in the chain whose message contains its source's message.
     fn assert_no_repeated_cause(error: &(dyn Error + 'static)) {
         let mut current = error;
@@ -618,6 +645,11 @@ mod witness {
     #[test]
     fn report_error_does_not_repeat_its_cause() {
         check::<ReportError>();
+    }
+
+    #[test]
+    fn studio_error_does_not_repeat_its_cause() {
+        check::<StudioError>();
     }
 
     #[test]

@@ -1,0 +1,93 @@
+:root {
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --text: #1c1c1e;
+  --muted: #6b6b70;
+  --line: #d8d8dc;
+  --accent: #2457d6;
+  --bad: #c0392b;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618;
+    --panel: #1f1f22;
+    --text: #ececef;
+    --muted: #9a9aa0;
+    --line: #38383d;
+    --accent: #7aa2ff;
+    --bad: #ff6b5b;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+header[hidden], [hidden] { display: none; }
+
+#review-message { flex: 1 1 240px; font-weight: 600; }
+#review-note { flex: 2 1 200px; padding: 6px 8px; }
+button { padding: 6px 14px; cursor: pointer; }
+#accept { background: var(--accent); color: #fff; border: 0; border-radius: 4px; }
+#review-status { color: var(--muted); }
+
+main { flex: 1; display: flex; min-height: 0; }
+
+#canvas {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+}
+
+#canvas.dragging { cursor: grabbing; }
+#stage { position: absolute; transform-origin: 0 0; }
+
+aside {
+  width: 380px;
+  max-width: 45%;
+  overflow: auto;
+  padding: 0 16px 16px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+h2 { font-size: 15px; margin: 16px 0 8px; }
+h3 { font-size: 12px; margin: 16px 0 4px; color: var(--muted); font-weight: 500; }
+#problem { color: var(--bad); }
+
+pre {
+  margin: 0;
+  font: 12px/1.5 ui-monospace, monospace;
+  white-space: pre;
+}
+
+.line { display: block; }
+.line .no { display: inline-block; width: 3em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
+.line.bad { background: color-mix(in srgb, var(--bad) 20%, transparent); }
+
+@media (max-width: 700px) {
+  main { flex-direction: column; }
+  aside { width: auto; max-width: none; max-height: 45%; border-left: 0; border-top: 1px solid var(--line); }
+}

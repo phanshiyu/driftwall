@@ -147,6 +147,7 @@ files that have a `<script>` element. Other files are not read. The exact file e
 | `driftwall neighbors NODE [PATH]` | Print one component with every edge in or out, and the file and line of each import. Flags: `--contract FILE`, `--format text\|json`, `--files`, `--all-sites`. |
 | `driftwall diff --base REF [PATH]` | Show how the contract changed since a git ref, so a human can review it. Flags: `--contract FILE`, `--format text\|json`, `--exit-code` (exit 1 on any change), `--baseline FILE` (also report debt added). |
 | `driftwall render [PATH]` | Print a generated Mermaid picture of the contract, from the contract alone. Flags: `--contract FILE`, `--format mermaid|svg` (`svg` is driftwall's own drawing: layers as horizontal bands, every id and arrow kind, and with `--built` edge status, budget bars and finding counts), `--depth N` (boundaries at depth N as one box each), `--focus BOUNDARY` (one boundary in full, the rest as boxes), `--short-labels` (labels cut at the first `:`), `--built` (read the repository's ownership: a part that owns no file is dashed and marked `(no files)`, an arrow to it is dotted), `--update FILE.md` and `--check FILE.md` (keep `<!-- driftwall render -->` blocks of a Markdown file current; `--check` exits 1 when one is stale). |
+| `driftwall studio [PATH]` | Edit the contract in a local browser editor (127.0.0.1, behind a random token; writes only the contract). Flags: `--contract FILE`, `--port N`, `--no-open`, and for agents `--propose FILE\|-` (review a proposed contract: exits 0 when you accept, 1 when you reject or do not decide within `--timeout SECS`, one JSON line on stdout), `--message TEXT`, `--focus ID\|A->B`. |
 
 To keep an overview in your docs that cannot drift, put a block in a Markdown file and let CI check
 it ([Contract picture](docs/DESIGN.md#contract-picture)):
@@ -247,6 +248,11 @@ Agents drift fastest, so give them the contract up front and check their work:
 - `driftwall lint . --format json` gives machine-readable findings with file and line.
 - [integrations/claude-code](integrations/claude-code) holds a Claude Code skill and hooks. One
   injects the contract at session start. One blocks the agent from finishing while lint fails.
+- **Edit visually / let agents propose.** `driftwall studio` opens a local editor of the contract.
+  An agent that wants a contract change runs `driftwall studio --propose new.mmd --message "why"`
+  instead of editing the file: you see the change on the drawing, edit it, and accept or reject it,
+  and the command prints one JSON line with the decision. The opt-in hook
+  `contract-review.sh` makes that the only way to change the contract.
 
 ## This repository follows its own contract
 
@@ -263,6 +269,8 @@ flowchart LR
 
   subgraph engine["Engine"]
     drawing["drawing: layout and SVG of a contract"]
+    studio["studio: local editor server, review mode"]
+    studio-ui["studio-ui: the editor in the browser"]
     init["init: baseline generator"]
     lint["lint: reconcile code graph vs diagram"]
     views["views: brief, neighbors, where, diff"]
@@ -306,6 +314,7 @@ flowchart LR
   cli --> contract
   cli --> diagram
   cli --> drawing
+  cli --> studio
   cli --> init
   cli --> lint
   cli --> report
@@ -314,6 +323,13 @@ flowchart LR
   code --> contract
   diagram --> contract
   drawing --> contract
+  studio --> contract
+  studio --> diagram
+  studio --> drawing
+  studio --> lint
+  studio --> results
+  studio --> studio-ui
+  studio --> views
   diagram --> results
   imports --> code
   imports --> syntax
@@ -342,6 +358,7 @@ flowchart LR
   tests -->|test| contract
   tests -->|test| diagram
   tests -->|test| drawing
+  tests -->|test| studio
   tests -->|test| imports
   tests -->|test| init
   tests -->|test| lint
@@ -369,15 +386,15 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 9, files 15, lines 1900
+  %% budget cli: fan-out 10, files 15, lines 1900
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
-  %% budget diagram: fan-out 2, files 30, lines 12500, interface 7
-  %% budget drawing: fan-out 1, files 14, lines 4500, interface 7
+  %% budget diagram: fan-out 2, files 30, lines 12500, interface 10
+  %% budget drawing: fan-out 1, files 14, lines 4500, interface 10
   %% budget go: fan-out 2, files 10, lines 1600, interface 6
   %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
-  %% budget lint: fan-out 6, files 30, lines 7400, interface 7
+  %% budget lint: fan-out 6, files 30, lines 7400, interface 9
   %% budget markup: lines 700, interface 3
   %% budget ownership: fan-out 3, files 18, lines 5800, interface 11
   %% budget python: fan-out 2, files 17, lines 3800, interface 8
@@ -385,6 +402,8 @@ flowchart LR
   %% budget results: fan-out 2, files 14, lines 3000, interface 40
   %% budget rust: fan-out 2, files 24, lines 4200, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
+  %% budget studio: fan-out 7, files 14, lines 3500, interface 3
+  %% budget studio-ui: files 16, lines 4000
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
   %% budget syntax: files 12, lines 900, interface 30
   %% budget views: fan-out 6, files 13, lines 2300, interface 11
@@ -394,6 +413,8 @@ flowchart LR
   %% packages diagram: serde, thiserror
   %% packages imports: rayon, thiserror, tree_sitter
   %% packages drawing: serde
+  %% packages studio: getrandom, serde, serde_json, thiserror, tiny_http
+  %% packages studio-ui:
   %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml
   %% packages lint: thiserror
@@ -421,6 +442,8 @@ flowchart LR
   %% map views: src/views/
   %% map web: src/reading/languages/web/
   %% map drawing: src/drawing/
+  %% map studio-ui: src/studio/ui/
+  %% map studio: src/studio/
   %% map go: src/reading/languages/go/
   %% map python: src/reading/languages/python/
   %% map rust: src/reading/languages/rust/

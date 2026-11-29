@@ -5,6 +5,8 @@ flowchart LR
 
   subgraph engine["Engine"]
     drawing["drawing: layout and SVG of a contract"]
+    studio["studio: local editor server, review mode"]
+    studio-ui["studio-ui: the editor in the browser"]
     init["init: baseline generator"]
     lint["lint: reconcile code graph vs diagram"]
     views["views: brief, neighbors, where, diff"]
@@ -48,6 +50,7 @@ flowchart LR
   cli --> contract
   cli --> diagram
   cli --> drawing
+  cli --> studio
   cli --> init
   cli --> lint
   cli --> report
@@ -56,6 +59,13 @@ flowchart LR
   code --> contract
   diagram --> contract
   drawing --> contract
+  studio --> contract
+  studio --> diagram
+  studio --> drawing
+  studio --> lint
+  studio --> results
+  studio --> studio-ui
+  studio --> views
   diagram --> results
   imports --> code
   imports --> syntax
@@ -84,6 +94,7 @@ flowchart LR
   tests -->|test| contract
   tests -->|test| diagram
   tests -->|test| drawing
+  tests -->|test| studio
   tests -->|test| imports
   tests -->|test| init
   tests -->|test| lint
@@ -111,15 +122,15 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 9, files 15, lines 1900
+  %% budget cli: fan-out 10, files 15, lines 1900
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
-  %% budget diagram: fan-out 2, files 30, lines 12500, interface 7
-  %% budget drawing: fan-out 1, files 14, lines 4500, interface 7
+  %% budget diagram: fan-out 2, files 30, lines 12500, interface 10
+  %% budget drawing: fan-out 1, files 14, lines 4500, interface 10
   %% budget go: fan-out 2, files 10, lines 1600, interface 6
   %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
-  %% budget lint: fan-out 6, files 30, lines 7400, interface 7
+  %% budget lint: fan-out 6, files 30, lines 7400, interface 9
   %% budget markup: lines 700, interface 3
   %% budget ownership: fan-out 3, files 18, lines 5800, interface 11
   %% budget python: fan-out 2, files 17, lines 3800, interface 8
@@ -127,6 +138,8 @@ flowchart LR
   %% budget results: fan-out 2, files 14, lines 3000, interface 40
   %% budget rust: fan-out 2, files 24, lines 4200, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
+  %% budget studio: fan-out 7, files 14, lines 3500, interface 3
+  %% budget studio-ui: files 16, lines 4000
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
   %% budget syntax: files 12, lines 900, interface 30
   %% budget views: fan-out 6, files 13, lines 2300, interface 11
@@ -136,6 +149,8 @@ flowchart LR
   %% packages diagram: serde, thiserror
   %% packages imports: rayon, thiserror, tree_sitter
   %% packages drawing: serde
+  %% packages studio: getrandom, serde, serde_json, thiserror, tiny_http
+  %% packages studio-ui:
   %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml
   %% packages lint: thiserror
@@ -163,6 +178,8 @@ flowchart LR
   %% map views: src/views/
   %% map web: src/reading/languages/web/
   %% map drawing: src/drawing/
+  %% map studio-ui: src/studio/ui/
+  %% map studio: src/studio/
   %% map go: src/reading/languages/go/
   %% map python: src/reading/languages/python/
   %% map rust: src/reading/languages/rust/

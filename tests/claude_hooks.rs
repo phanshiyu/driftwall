@@ -156,3 +156,55 @@ fn session_start_shows_the_contract_and_the_brief() {
     assert!(out.contains("driftwall brief"), "{out}");
     assert!(out.contains("nodes:"), "{out}");
 }
+
+fn edit_of(path: &str) -> String {
+    format!(
+        r#"{{"tool_name":"Edit","tool_input":{{"file_path":"{path}","old_string":"a","new_string":"b"}}}}"#
+    )
+}
+
+#[test]
+fn contract_review_refuses_an_edit_of_the_contract_and_names_the_studio() {
+    let dir = repo("architecture.mmd", false);
+    let root = dir.path().canonicalize().unwrap();
+    for target in [
+        "architecture.mmd".to_owned(),
+        "./architecture.mmd".to_owned(),
+        root.join("architecture.mmd").to_string_lossy().into_owned(),
+    ] {
+        let output = hook("contract-review.sh", dir.path(), &edit_of(&target), &[]);
+        assert_eq!(output.status.code(), Some(2), "{target}");
+        assert!(
+            text(&output.stderr).contains("driftwall studio --propose"),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn contract_review_leaves_other_files_alone_and_follows_the_contract_variable() {
+    let dir = repo("architecture.mmd", false);
+    for target in ["src/ui/screen.ts", "docs/architecture.mmd", "new.mmd"] {
+        let output = hook("contract-review.sh", dir.path(), &edit_of(target), &[]);
+        assert_eq!(output.status.code(), Some(0), "{target}");
+        assert!(output.stderr.is_empty(), "{target}");
+    }
+    let other = [("DRIFTWALL_CONTRACT", "design/arch.mmd")];
+    let blocked = hook(
+        "contract-review.sh",
+        dir.path(),
+        &edit_of("design/arch.mmd"),
+        &other,
+    );
+    assert_eq!(blocked.status.code(), Some(2));
+    let free = hook(
+        "contract-review.sh",
+        dir.path(),
+        &edit_of("architecture.mmd"),
+        &other,
+    );
+    assert_eq!(free.status.code(), Some(0));
+    let no_path = hook("contract-review.sh", dir.path(), "{}", &[]);
+    assert_eq!(no_path.status.code(), Some(0));
+}

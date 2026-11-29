@@ -13,7 +13,7 @@ use driftwall::results::{Applied, Baseline, BlindSummary, LintReport};
 
 use crate::args::{BaselineMode, Command, InitArgs, LintArgs, LintFormat};
 use crate::outcome::Outcome;
-use crate::{diff, locate, render, views};
+use crate::{diff, locate, render, studio, views};
 
 /// What a command produced.
 #[derive(Debug)]
@@ -37,6 +37,7 @@ pub fn execute(command: &Command) -> Result<Run> {
         Command::Neighbors(args) => views::neighbors(args),
         Command::Diff(args) => diff::run(args),
         Command::Render(args) => render::run(args),
+        Command::Studio(args) => studio::run(args),
     }
 }
 

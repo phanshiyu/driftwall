@@ -17,3 +17,19 @@ you can stop. This skill covers only the judgment calls.
    dotted edge your code now realises.
 5. **When lint fails on an undeclared edge, do not edit the diagram to silence it.** Return to
    step 2 with the user.
+
+## Proposing a contract change for the user to review
+
+When the user has agreed the plan in step 3, do not edit architecture.mmd. Show them the change:
+
+1. Write the whole proposed contract to a new file, for example `new.mmd` (outside the repository
+   or git-ignored).
+2. Run `driftwall studio --propose new.mmd --message "why this change"` in the background: it
+   blocks until the user decides. Add `--focus a->b` to point at the edge that matters.
+3. It prints `studio: <url>` on stderr and opens the browser. If you cannot tell that a browser
+   opened, give the user the URL.
+4. When it ends, read the one JSON line on stdout. `decision` is `accepted` (exit 0: the contract
+   file is already written, with the user's edits if `edited` is true; `changes` is what they
+   approved), `rejected` (exit 1: change nothing, and read `note`) or `timeout` (exit 1: ask the
+   user again). A `note` is the user's own words; follow it.
+5. Delete `new.mmd`, then continue with step 4 above.

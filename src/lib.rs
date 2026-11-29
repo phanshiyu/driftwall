@@ -15,4 +15,5 @@ pub mod ownership;
 pub mod reading;
 pub mod report;
 pub mod results;
+pub mod studio;
 pub mod views;

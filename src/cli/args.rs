@@ -49,6 +49,46 @@ pub enum Command {
     /// rewrite or verify the `<!-- driftwall render -->` blocks of a Markdown file; `--check`
     /// exits 1 when one is stale.
     Render(RenderArgs),
+    /// Edit the contract in the browser, or let an agent propose a change for you to confirm.
+    ///
+    /// Serves a local editor on 127.0.0.1 behind a random token and writes only the contract.
+    /// With `--propose` it shows that contract as a proposal and exits when you decide: 0
+    /// accepted, 1 rejected or no decision in time, with one JSON line on stdout.
+    Studio(StudioArgs),
+}
+
+/// Arguments of `driftwall studio`.
+#[derive(Debug, Args)]
+pub struct StudioArgs {
+    /// Repository root.
+    #[arg(value_name = "PATH", default_value = DEFAULT_PATH)]
+    pub path: PathBuf,
+    /// Contract file, relative to PATH [default: architecture.mmd].
+    #[arg(long, value_name = "FILE")]
+    pub contract: Option<PathBuf>,
+    /// Port to listen on; 0 lets the system choose.
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub port: u16,
+    /// Do not open the browser; the URL is printed on stderr either way.
+    #[arg(long)]
+    pub no_open: bool,
+    /// Review mode: a proposed contract, from FILE or from stdin with `-`.
+    #[arg(long, value_name = "FILE|-")]
+    pub propose: Option<String>,
+    /// Review mode: why the change is proposed.
+    #[arg(long, value_name = "TEXT", requires = "propose")]
+    pub message: Option<String>,
+    /// Review mode: a node `ID` or an edge `A->B` to look at first.
+    #[arg(long, value_name = "ID|A->B", requires = "propose")]
+    pub focus: Option<String>,
+    /// Review mode: seconds to wait for a decision before giving up.
+    #[arg(
+        long,
+        value_name = "SECS",
+        default_value_t = 1800,
+        requires = "propose"
+    )]
+    pub timeout: u64,
 }
 
 /// Arguments of `driftwall render`.

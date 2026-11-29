@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>driftwall studio</title>
+  <base href="/ui/">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header id="review" hidden>
+    <div id="review-message"></div>
+    <input id="review-note" type="text" placeholder="Note for the agent (optional)">
+    <button id="accept" type="button">Accept</button>
+    <button id="reject" type="button">Reject</button>
+    <span id="review-status"></span>
+  </header>
+  <main>
+    <section id="canvas" aria-label="Architecture drawing"><div id="stage"></div></section>
+    <aside>
+      <h2 id="summary">loading</h2>
+      <p id="problem" hidden></p>
+      <h3 id="path"></h3>
+      <pre id="source"></pre>
+    </aside>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

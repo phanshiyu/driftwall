@@ -141,7 +141,15 @@ pub fn read_contract(root: &Path, contract: &Path) -> Result<Contract, LintError
         path: contract.to_path_buf(),
         source,
     })?;
-    diagram::parse(&source).map_err(|source| LintError::Diagram {
+    parse_contract(&source, contract)
+}
+
+/// Parses contract text that is already in memory; `contract` names it in errors.
+///
+/// # Errors
+/// Fails when the text is not a valid contract.
+pub fn parse_contract(source: &str, contract: &Path) -> Result<Contract, LintError> {
+    diagram::parse(source).map_err(|source| LintError::Diagram {
         path: contract.to_path_buf(),
         source,
     })
@@ -175,6 +183,27 @@ pub fn run(root: &Path, options: &LintOptions) -> Result<LintReport, LintError> 
 /// The same as [`run`].
 pub fn observe(root: &Path, options: &LintOptions) -> Result<Observation, LintError> {
     let contract = read_contract(root, &options.contract)?;
+    observe_contract(root, options, contract)
+}
+
+/// Like [`observe`], for contract text the caller already holds, such as an unsaved proposal.
+/// `options.contract` still names the contract in findings and decides which file the scan skips.
+///
+/// # Errors
+/// The same as [`run`].
+pub fn observe_source(
+    root: &Path,
+    options: &LintOptions,
+    source: &str,
+) -> Result<Observation, LintError> {
+    observe_contract(root, options, parse_contract(source, &options.contract)?)
+}
+
+fn observe_contract(
+    root: &Path,
+    options: &LintOptions,
+    contract: Contract,
+) -> Result<Observation, LintError> {
     let ownership = scan_ownership(root, &options.contract, &contract)?;
     let owners = ownership::Mechanism::of(&options.contract, &contract.maps).owners();
 

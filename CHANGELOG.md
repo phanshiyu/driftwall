@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `driftwall studio`: a local editor of the contract. It serves on 127.0.0.1 behind a random token and a `Host` check, writes only the contract and does so atomically, and offers `/api/state` (outline, lint and brief JSON, the drawing with what the code says, the source), `/api/node/<id>`, `/api/layout`, `/api/edit` (the ops of contract editing, with a version check) and `/api/svg`. A page that polls `/api/version` follows edits of the contract and of the code.
+- `driftwall studio --propose FILE|-` is a review mode for AI agents: the user sees the proposed contract against the one on disk, can edit it, and accepts or rejects it. The command prints one JSON line (`accepted`, `rejected` or `timeout`, with the note and the changes) and exits 0 when accepted, 1 otherwise, 2 on a tool error. `--message`, `--focus` and `--timeout` go with it.
+- Claude Code integration: the skill tells agents to propose contract changes with `driftwall studio --propose`, and the opt-in `contract-review.sh` PreToolUse hook refuses a direct edit of the contract.
+- `lint::observe_source` and `lint::parse_contract` scan and parse contract text the caller already holds.
 - Go: `.go` files are read. An import of a package of a module that a `go.mod` of the repository declares (also through a local `replace`, and a relative `./x` path) is an edge to every non-test `.go` file of the package directory, at the line of its own spec in a grouped `import (..)`. `import "C"` is ignored.
 - Go: an import of nothing in the repository is a package use: `stdlib` when the first path element has no `.` (named by it, so `net/http` is `net`), else `third-party`, named by the longest `require`d module of the file's `go.mod` that prefixes the path, or the path itself.
 - Go: the members used through an import (`store.Open()`, `store.Client`) are its symbols, under the alias or the last path element (the one before a `v2` suffix); a dot import uses the whole package and a blank import none. `*_test.go` files are test code.
