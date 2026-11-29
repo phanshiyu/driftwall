@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 /// The contents of `node` when it is a plain literal: a string, a template without
-/// substitutions, a Rust string or a Python string (see `python_literal`), written without escapes. `None` for anything else, which is
+/// substitutions, a Rust string, a Go string or a Python string (see `python_literal`), written without escapes. `None` for anything else, which is
 /// computed or cannot be read without unescaping.
 pub fn literal_text<'s>(node: Node<'_>, source: &'s str) -> Option<&'s str> {
     if node.kind() == "string" && node.child(0).is_some_and(|c| c.kind() == "string_start") {
@@ -12,6 +12,8 @@ pub fn literal_text<'s>(node: Node<'_>, source: &'s str) -> Option<&'s str> {
     let content = match node.kind() {
         "string" | "template_string" => "string_fragment",
         "string_literal" => "string_content",
+        "interpreted_string_literal" => "interpreted_string_literal_content",
+        "raw_string_literal" => "raw_string_literal_content",
         _ => return None,
     };
     match node.named_child_count() {

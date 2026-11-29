@@ -44,6 +44,7 @@ fn run(source: &str, repo: &[&str], config: AliasConfig) -> FileImports {
         python: &PythonLayout::default(),
         rust: fixtures::no_rust(),
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     extract_in(
         source,
@@ -227,6 +228,7 @@ fn files_without_a_governing_config_see_no_aliases_and_the_specifier_is_a_packag
         python: &PythonLayout::default(),
         rust: fixtures::no_rust(),
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     let got = extract_in(
         "import a from '@/a';",

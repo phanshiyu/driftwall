@@ -41,6 +41,7 @@ pub fn extract(
     file: &Path,
     known: &BTreeSet<PathBuf>,
 ) -> Result<FileImports, ImportsError> {
+    use crate::reading::languages::go::GoModules;
     use crate::reading::languages::python::PythonLayout;
     use crate::reading::languages::rust;
     use crate::reading::languages::swift::SwiftModules;
@@ -76,6 +77,7 @@ pub fn extract(
                 dependencies: &BTreeMap::new(),
             },
             swift: &SwiftModules::default(),
+            go: &GoModules::default(),
         },
     )
 }

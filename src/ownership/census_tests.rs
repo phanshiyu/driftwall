@@ -26,8 +26,8 @@ fn set(paths: &[&str]) -> BTreeSet<PathBuf> {
 fn code_files_without_a_language_are_unread_by_extension() {
     let dir = tree(&[
         (".arch", "node: root\n"),
-        ("App.go", "package main\n"),
-        ("ios/view.go", ""),
+        ("App.java", "package main\n"),
+        ("ios/view.java", ""),
         ("build.pl", "print 1;\n"),
         ("lib/x.c", ""),
         ("lib/x.h", ""),
@@ -45,8 +45,8 @@ fn code_files_without_a_language_are_unread_by_extension() {
         keys,
         vec![
             ("c", set(&["lib/x.c"])),
-            ("go", set(&["App.go", "ios/view.go"])),
             ("h", set(&["lib/x.h"])),
+            ("java", set(&["App.java", "ios/view.java"])),
             ("pl", set(&["build.pl"])),
         ]
     );
@@ -54,9 +54,9 @@ fn code_files_without_a_language_are_unread_by_extension() {
 
 #[test]
 fn a_supported_extension_is_removed_from_the_table_so_ts_is_source_not_unread() {
-    let dir = tree(&[(".arch", "node: root\n"), ("a.ts", ""), ("b.go", "")]);
+    let dir = tree(&[(".arch", "node: root\n"), ("a.ts", ""), ("b.java", "")]);
     let owned = scan(dir.path()).unwrap();
-    assert_eq!(owned.unread.keys().collect::<Vec<_>>(), ["go"]);
+    assert_eq!(owned.unread.keys().collect::<Vec<_>>(), ["java"]);
     assert_eq!(
         owned.owners.keys().collect::<Vec<_>>(),
         [&PathBuf::from("a.ts")]
@@ -83,18 +83,22 @@ fn extensionless_scripts_with_a_shebang_are_keyed_shebang() {
 
 #[test]
 fn unread_files_are_never_unmapped_and_stay_assets() {
-    let dir = tree(&[("loose.go", ""), ("src/x.ts", "")]);
+    let dir = tree(&[("loose.java", ""), ("src/x.ts", "")]);
     let owned = scan(dir.path()).unwrap();
     assert_eq!(owned.unmapped, set(&["src/x.ts"]));
-    assert_eq!(owned.unread["go"], set(&["loose.go"]));
-    assert!(owned.asset_unmapped.contains(&PathBuf::from("loose.go")));
+    assert_eq!(owned.unread["java"], set(&["loose.java"]));
+    assert!(owned.asset_unmapped.contains(&PathBuf::from("loose.java")));
 }
 
 #[test]
 fn gitignored_code_files_are_not_unread() {
-    let dir = tree(&[(".gitignore", "Pods/\n"), ("Pods/x.go", ""), ("a.go", "")]);
+    let dir = tree(&[
+        (".gitignore", "Pods/\n"),
+        ("Pods/x.java", ""),
+        ("a.java", ""),
+    ]);
     let owned = scan(dir.path()).unwrap();
-    assert_eq!(owned.unread["go"], set(&["a.go"]));
+    assert_eq!(owned.unread["java"], set(&["a.java"]));
 }
 
 #[test]
@@ -103,7 +107,7 @@ fn source_files_only_driftwallignore_hides_are_ignored_but_gitignored_ones_are_n
         (".gitignore", "git-hidden.ts\n"),
         (
             ".driftwallignore",
-            "legacy/\nold.py\ngit-hidden.ts\nnotes.go\n",
+            "legacy/\nold.py\ngit-hidden.ts\nnotes.java\n",
         ),
         (".arch", "node: root\n"),
         ("app.ts", ""),
@@ -111,7 +115,7 @@ fn source_files_only_driftwallignore_hides_are_ignored_but_gitignored_ones_are_n
         ("legacy/b/c.rs", ""),
         ("old.py", ""),
         ("git-hidden.ts", ""),
-        ("notes.go", ""),
+        ("notes.java", ""),
     ]);
     let owned = scan(dir.path()).unwrap();
     assert_eq!(

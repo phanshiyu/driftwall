@@ -52,6 +52,7 @@ fn rs_in(
             dependencies: &BTreeMap::new(),
         },
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     extract_in(source, Language::Rust, Path::new(file), &env).expect("extract succeeds")
 }

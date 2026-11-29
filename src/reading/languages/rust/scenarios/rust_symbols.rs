@@ -41,6 +41,7 @@ fn used_at(source: &str, file: &str) -> Vec<Used> {
             dependencies: &BTreeMap::new(),
         },
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     let got = extract_in(source, Language::Rust, Path::new(file), &env).expect("extract succeeds");
     got.resolved

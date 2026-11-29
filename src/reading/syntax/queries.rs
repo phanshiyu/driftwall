@@ -100,6 +100,10 @@ pub const PYTHON: &str = r#"
 /// Swift: the module path of every `import` declaration, whatever attribute or keyword it carries.
 pub const SWIFT: &str = "(import_declaration (identifier) @specifier)\n";
 
+/// Go: the path of every import spec, in a single `import` or in a grouped one, whatever name
+/// (`alias`, `.`, `_`) it carries.
+pub const GO: &str = "(import_spec path: (_) @specifier)\n";
+
 /// Shell: the first argument of every `source` and `.` command. The resolver evaluates the path.
 pub const SHELL: &str = r#"
 (command

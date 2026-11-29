@@ -64,6 +64,7 @@ fn imports(files: &BTreeMap<PathBuf, String>, importer: &str, source: &str) -> V
         python: &PythonLayout::default(),
         rust: fixtures::no_rust(),
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     let found = extract_in(source, Language::TypeScript, Path::new(importer), &env)
         .expect("extract succeeds");

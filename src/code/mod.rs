@@ -36,6 +36,8 @@ pub enum Language {
     Html,
     /// Swift: `import` declarations, resolved through the targets of `Package.swift`.
     Swift,
+    /// Go: `import` specs, resolved through the modules of the repository's `go.mod` files.
+    Go,
     /// Shell scripts (`sh`, `bash`, `zsh`, `dash`): `source` and `.` commands.
     Shell,
 }

@@ -175,13 +175,13 @@ mod tests {
             ("a/.arch", "node: a\n"),
             ("a/main.ts", ""),
             ("a/data.json", "{}"),
-            ("a/view.go", ""),
+            ("a/view.java", ""),
             ("a/vendor/lib.js", ""),
             ("a/hidden.ts", ""),
             ("a/secret.ts", ""),
             ("loose.ts", ""),
             ("loose.json", ""),
-            ("loose.go", ""),
+            ("loose.java", ""),
         ])
     }
 
@@ -195,8 +195,8 @@ mod tests {
             (FileKind::Asset, Some("a".to_owned()))
         );
         assert_eq!(
-            named("a/view.go"),
-            (FileKind::Unread("go".to_owned()), Some("a".to_owned()))
+            named("a/view.java"),
+            (FileKind::Unread("java".to_owned()), Some("a".to_owned()))
         );
         assert_eq!(
             named("a/vendor/lib.js"),
@@ -220,7 +220,10 @@ mod tests {
         );
         assert_eq!(named("loose.ts"), (FileKind::Source, None));
         assert_eq!(named("loose.json"), (FileKind::Asset, None));
-        assert_eq!(named("loose.go"), (FileKind::Unread("go".to_owned()), None));
+        assert_eq!(
+            named("loose.java"),
+            (FileKind::Unread("java".to_owned()), None)
+        );
     }
 
     #[test]

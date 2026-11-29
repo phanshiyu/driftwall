@@ -59,7 +59,7 @@ const TWO_NODES: &str = "flowchart LR\n  a[\"a\"]\n  b[\"b\"]\n  a --> b\n";
 fn blind_files() -> Vec<(&'static str, &'static str)> {
     vec![
         ("architecture.mmd", TWO_NODES),
-        (".gitignore", "a/secret.ts\na/Secret.go\n"),
+        (".gitignore", "a/secret.ts\na/Secret.java\n"),
         (".driftwallignore", "a/hidden.ts\n"),
         ("a/.arch", "node: a\n"),
         ("b/.arch", "node: b\n"),
@@ -67,15 +67,15 @@ fn blind_files() -> Vec<(&'static str, &'static str)> {
             "a/main.ts",
             "import { b } from '../b/lib';\nimport 'left-pad';\nimport './gone';\nvoid import(modName);\n",
         ),
-        ("a/View.go", "import UIKit\nlet x = 1\n"),
-        ("a/App.go", "x\n"),
-        ("a/Secret.go", "gitignored\n"),
+        ("a/View.java", "import UIKit\nlet x = 1\n"),
+        ("a/App.java", "x\n"),
+        ("a/Secret.java", "gitignored\n"),
         ("a/secret.ts", "export const s = 1;\n"),
         ("a/run.pl", "#!/bin/sh\necho\n"),
         ("a/vendor/lib.js", "export const v = 1;\n"),
         ("a/hidden.ts", "export const h = 1;\n"),
         ("b/lib.ts", "export const b = 1;\n"),
-        ("b/util.go", "a\nb\nc"),
+        ("b/util.java", "a\nb\nc"),
         ("loose/tool.pl", "echo\n"),
         ("loose/app.min.js", "x\n"),
     ]
@@ -113,7 +113,7 @@ nodes:
 edges:
   a --> b (1 import) uses: b
 blind spots:
-  not read: go 3 files (6 lines), pl 2 files (3 lines)
+  not read: java 3 files (6 lines), pl 2 files (3 lines)
   excluded: vendored 1, minified 1
   ignored by .driftwallignore: 1
   skipped references: undeclared-package 1, dynamic-specifier 1
@@ -158,7 +158,7 @@ fn brief_json_has_the_summary_the_unmapped_tally_and_a_tally_per_node() {
     assert_eq!(
         value["blind_spots"],
         json!({
-            "unread": {"pl": {"count": 2, "lines": 3}, "go": {"count": 3, "lines": 6}},
+            "unread": {"pl": {"count": 2, "lines": 3}, "java": {"count": 3, "lines": 6}},
             "excluded": {"vendored": 1, "minified": 1},
             "ignored": 1,
             "skipped": {"undeclared-package": 1, "dynamic-specifier": 1},
@@ -220,7 +220,7 @@ fn with_loose_files(count: usize) -> Vec<(String, &'static str)> {
         .into_iter()
         .map(|(path, text)| (path.to_owned(), text))
         .collect();
-    files.extend((0..count).map(|n| (format!("loose/f{n:02}.go"), "x\n")));
+    files.extend((0..count).map(|n| (format!("loose/f{n:02}.java"), "x\n")));
     files
 }
 
@@ -235,7 +235,7 @@ fn brief_names_the_first_twenty_unmapped_items_and_counts_the_rest() {
     let out = stdout(&driftwall(&dir, &["brief"]));
     let tail = out.split_once("  unmapped: 25\n").unwrap().1;
     let mut expected: Vec<String> = (0..20)
-        .map(|n| format!("    not read: loose/f{n:02}.go (go, 1 line)"))
+        .map(|n| format!("    not read: loose/f{n:02}.java (java, 1 line)"))
         .collect();
     expected.push("    +5 more".to_owned());
     assert_eq!(tail, format!("{}\n", expected.join("\n")));
@@ -252,7 +252,7 @@ fn brief_names_exactly_twenty_unmapped_items_without_a_more_line() {
     let out = stdout(&driftwall(&dir, &["brief"]));
     assert!(out.contains("  unmapped: 20\n"), "{out}");
     assert!(
-        out.ends_with("    not read: loose/f19.go (go, 1 line)\n"),
+        out.ends_with("    not read: loose/f19.java (java, 1 line)\n"),
         "{out}"
     );
 }
@@ -266,10 +266,10 @@ fn brief_json_lists_every_unmapped_item_uncapped() {
         .collect();
     let dir = repo(&files);
     let value = json_of(&driftwall(&dir, &["brief", "--format", "json"]));
-    let listed = &value["blind_spots"]["unmapped_items"]["unread"]["go"];
+    let listed = &value["blind_spots"]["unmapped_items"]["unread"]["java"];
     assert_eq!(listed["count"], 25);
     assert_eq!(listed["files"].as_array().unwrap().len(), 25);
-    assert_eq!(listed["files"][24]["file"], "loose/f24.go");
+    assert_eq!(listed["files"][24]["file"], "loose/f24.java");
     assert_eq!(value["blind_spots"]["unmapped"]["unread"], 25);
 }
 
@@ -277,7 +277,7 @@ fn brief_json_lists_every_unmapped_item_uncapped() {
 fn gitignored_files_are_counted_nowhere() {
     let dir = repo(&blind_files());
     let all = stdout(&driftwall(&dir, &["neighbors", "a", "--files"]));
-    assert!(!all.contains("Secret.go"), "{all}");
+    assert!(!all.contains("Secret.java"), "{all}");
     assert!(!all.contains("secret.ts"), "{all}");
 }
 
@@ -288,8 +288,8 @@ fn neighbors_lists_every_blind_item_of_the_node_and_files_only_on_request() {
     assert_eq!(code(&plain), 0);
     let blind = "\
 blind spots:
-  not read: a/App.go (go, 1 line)
-  not read: a/View.go (go, 2 lines)
+  not read: a/App.java (java, 1 line)
+  not read: a/View.java (java, 2 lines)
   not read: a/run.pl (pl, 2 lines)
   excluded: a/vendor/lib.js (vendored)
   ignored: a/hidden.ts
@@ -324,7 +324,7 @@ incoming:
             .replace("files: 1\n", "files: 1\n  a/main.ts\n")
             .replace(
                 "assets: 3\nexcluded: 1\n",
-                "assets: 3\n  a/App.go\n  a/View.go\n  a/run.pl\nexcluded: 1\n  a/vendor/lib.js\n"
+                "assets: 3\n  a/App.java\n  a/View.java\n  a/run.pl\nexcluded: 1\n  a/vendor/lib.js\n"
             )
     );
 }
@@ -359,13 +359,13 @@ fn neighbors_json_always_has_the_files_and_every_blind_item_with_its_node() {
     assert_eq!(value["files"], json!(["a/main.ts"]));
     let blind = &value["blind_spots"];
     assert_eq!(
-        blind["unread"]["go"],
+        blind["unread"]["java"],
         json!({
             "count": 2,
             "lines": 3,
             "files": [
-                {"file": "a/App.go", "node": "a", "lines": 1},
-                {"file": "a/View.go", "node": "a", "lines": 2},
+                {"file": "a/App.java", "node": "a", "lines": 1},
+                {"file": "a/View.java", "node": "a", "lines": 2},
             ],
         })
     );
@@ -420,7 +420,7 @@ fn lint_appends_one_note_line_and_changes_no_exit_code() {
 a/main.ts:3: warning[unresolved-import]: import `./gone` resolves to no file
   hint: fix the import path or add the missing file
 driftwall: 0 errors, 1 warning
-note: 5 files not read (go 3, pl 2), 2 files excluded (vendored 1, minified 1), 1 file ignored by .driftwallignore, 2 skipped references, 1 unresolved import; see driftwall brief
+note: 5 files not read (java 3, pl 2), 2 files excluded (vendored 1, minified 1), 1 file ignored by .driftwallignore, 2 skipped references, 1 unresolved import; see driftwall brief
 "
     );
     // why: the census files in no node (`loose/`) must never turn into unmapped-file errors.
@@ -453,11 +453,11 @@ fn lint_of_a_clean_repo_prints_no_note() {
 #[test]
 fn a_lone_unread_extension_is_singular_in_the_note() {
     let mut files = clean_files();
-    files.push(("a/View.go", "x\n"));
+    files.push(("a/View.java", "x\n"));
     let dir = repo(&files);
     assert_eq!(
         stdout(&driftwall(&dir, &["lint"])),
-        "driftwall: clean\nnote: 1 file not read (go 1); see driftwall brief\n"
+        "driftwall: clean\nnote: 1 file not read (java 1); see driftwall brief\n"
     );
 }
 
@@ -472,7 +472,7 @@ fn lint_json_ends_with_the_blind_spots_summary() {
     assert_eq!(
         value["blind_spots"],
         json!({
-            "unread": {"pl": {"count": 2, "lines": 3}, "go": {"count": 3, "lines": 6}},
+            "unread": {"pl": {"count": 2, "lines": 3}, "java": {"count": 3, "lines": 6}},
             "excluded": {"vendored": 1, "minified": 1},
             "ignored": 1,
             "skipped": {"undeclared-package": 1, "dynamic-specifier": 1},
@@ -495,7 +495,7 @@ fn lint_sarif_is_unchanged_by_blind_spots() {
 #[test]
 fn init_prints_the_same_note_after_what_it_wrote() {
     let mut files = untagged();
-    files.push(("ios/View.go", "x\n"));
+    files.push(("ios/View.java", "x\n"));
     files.push(("tools/run.pl", "#!/bin/sh\n"));
     files.push(("tools/more.pl", "echo\n"));
     let dir = repo(&files);
@@ -512,12 +512,12 @@ fn init_prints_the_same_note_after_what_it_wrote() {
     );
     assert_eq!(
         lines.next(),
-        Some("note: 3 files not read (pl 2, go 1); see driftwall brief")
+        Some("note: 3 files not read (pl 2, java 1); see driftwall brief")
     );
     assert_eq!(lines.next(), None);
     // why: the init note and the lint note come from the same census.
     let lint = stdout(&driftwall(&dir, &["lint"]));
-    assert!(lint.ends_with("note: 3 files not read (pl 2, go 1); see driftwall brief\n"));
+    assert!(lint.ends_with("note: 3 files not read (pl 2, java 1); see driftwall brief\n"));
 }
 
 #[test]

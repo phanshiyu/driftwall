@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::reading::languages::go::GoModules;
 use crate::reading::languages::python::PythonLayout;
 use crate::reading::languages::rust;
 use crate::reading::languages::swift::SwiftModules;
@@ -27,4 +28,6 @@ pub struct Environment<'a> {
     pub rust: rust::Env<'a>,
     /// The Swift targets of the repository by module name.
     pub swift: &'a SwiftModules,
+    /// The Go modules of the repository and the files of each directory.
+    pub go: &'a GoModules,
 }

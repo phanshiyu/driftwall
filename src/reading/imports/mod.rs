@@ -49,6 +49,8 @@ pub use reexport::Facades;
 
 // why: the pipeline tests in `scenarios/` and in each language reach these through `crate::reading::imports`.
 #[cfg(test)]
+pub(crate) use crate::reading::languages::go::GoModules;
+#[cfg(test)]
 pub(crate) use crate::reading::languages::python::PythonLayout;
 #[cfg(test)]
 pub(crate) use crate::reading::languages::rust::{PathModules, library_crates};

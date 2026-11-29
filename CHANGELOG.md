@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Go: `.go` files are read. An import of a package of a module that a `go.mod` of the repository declares (also through a local `replace`, and a relative `./x` path) is an edge to every non-test `.go` file of the package directory, at the line of its own spec in a grouped `import (..)`. `import "C"` is ignored.
+- Go: an import of nothing in the repository is a package use: `stdlib` when the first path element has no `.` (named by it, so `net/http` is `net`), else `third-party`, named by the longest `require`d module of the file's `go.mod` that prefixes the path, or the path itself.
+- Go: the members used through an import (`store.Open()`, `store.Client`) are its symbols, under the alias or the last path element (the one before a `v2` suffix); a dot import uses the whole package and a blank import none. `*_test.go` files are test code.
+- Go: build constraints, `vendor/` rules, `internal/` visibility and the go tool's skipping of `testdata/` and `_` directories are not followed.
+- `.go` files are no longer counted as `not read` in the `lint` note and `brief`.
+
 ## 0.6.1 - 2026-11-26
 
 - A shell `case` pattern that joins several quoted strings and globs (`*"a"*"b"*)`) is valid shell that tree-sitter-bash reads as an error; it no longer makes the file `unparsed`, since a pattern cannot hide an import. Other errors in the file still do.

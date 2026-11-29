@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::environment::Environment;
 use crate::code::Language;
-use crate::reading::languages::{python, rust, shell, swift, web};
+use crate::reading::languages::{go, python, rust, shell, swift, web};
 use crate::reading::syntax::resolution::{Reference, Resolution};
 use crate::reading::syntax::spec::Load;
 
@@ -17,6 +17,8 @@ pub enum Scope<'a> {
     Rust(rust::Bindings<'a>),
     /// The names a Python file binds to the dynamic-import functions.
     Python(python::Bindings),
+    /// The members of each name that a Go file uses.
+    Go(go::Uses),
 }
 
 /// The scope of the tree rooted at `root`, parsed from `source`.
@@ -25,6 +27,7 @@ pub fn scope<'a>(language: Language, root: tree_sitter::Node<'a>, source: &'a st
     match language {
         Language::Rust => Scope::Rust(rust::Bindings::of_tree(root, source)),
         Language::Python => Scope::Python(python::Bindings::of_tree(root, source)),
+        Language::Go => Scope::Go(go::Uses::of_tree(root, source)),
         _ => Scope::Plain,
     }
 }
@@ -55,7 +58,7 @@ pub fn resolve(
             Scope::Rust(bindings) => {
                 rust::resolve(reference, bindings, importer, &env.files, &env.rust)
             }
-            Scope::Plain | Scope::Python(_) => rust::resolve(
+            Scope::Plain | Scope::Python(_) | Scope::Go(_) => rust::resolve(
                 reference,
                 &rust::Bindings::default(),
                 importer,
@@ -64,6 +67,14 @@ pub fn resolve(
             ),
         },
         Language::Swift => swift::resolve(reference, importer, &env.files, env.swift),
+        Language::Go => {
+            let plain = go::Uses::default();
+            let uses = match scope {
+                Scope::Go(uses) => uses,
+                _ => &plain,
+            };
+            go::resolve(reference, importer, env.go, uses)
+        }
         Language::Shell => shell::resolve(reference, importer, &env.files),
     }
 }
@@ -110,6 +121,7 @@ pub fn test_file(language: Language, file: &Path) -> bool {
         Language::Python => python::test_file(file),
         Language::Rust => rust::is_test_file(file),
         Language::Swift => swift::test_file(file),
+        Language::Go => go::test_file(file),
         Language::Shell => shell::test_file(file),
     }
 }

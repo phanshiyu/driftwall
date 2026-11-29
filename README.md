@@ -132,7 +132,7 @@ See [Debt baseline](docs/DESIGN.md#debt-baseline).
 
 ## Languages
 
-driftwall reads imports in TypeScript, JavaScript, Python, Rust, Swift, shell, Svelte and HTML
+driftwall reads imports in TypeScript, JavaScript, Python, Rust, Swift, Go, shell, Svelte and HTML
 files that have a `<script>` element. Other files are not read. The exact file extensions are in
 [Source languages by file](docs/DESIGN.md#source-languages-by-file).
 
@@ -284,6 +284,7 @@ flowchart LR
   subgraph sources["Sources"]
     subgraph reading["Reading code"]
       subgraph languages["Languages"]
+        go["go: imports, go.mod modules, packages"]
         python["python: imports, roots, stdlib"]
         rust["rust: use paths, modules, Cargo"]
         shell["shell: source and script references"]
@@ -368,7 +369,8 @@ flowchart LR
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 24, lines 9500, interface 7
-  %% budget imports: fan-out 7, files 30, lines 5800, interface 6
+  %% budget go: fan-out 2, files 10, lines 1600, interface 6
+  %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
   %% budget lint: fan-out 6, files 30, lines 7400, interface 7
   %% budget markup: lines 700, interface 3
@@ -379,13 +381,14 @@ flowchart LR
   %% budget rust: fan-out 2, files 24, lines 4200, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
-  %% budget syntax: files 12, lines 900, interface 29
+  %% budget syntax: files 12, lines 900, interface 30
   %% budget views: fan-out 6, files 13, lines 2300, interface 11
   %% budget web: fan-out 3, files 37, lines 8200, interface 18
 
   %% packages cli: anyhow, clap, tempfile
   %% packages diagram: thiserror
   %% packages imports: rayon, thiserror, tree_sitter
+  %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml
   %% packages lint: thiserror
   %% packages markup:
@@ -411,6 +414,7 @@ flowchart LR
   %% map tests: tests/
   %% map views: src/views/
   %% map web: src/reading/languages/web/
+  %% map go: src/reading/languages/go/
   %% map python: src/reading/languages/python/
   %% map rust: src/reading/languages/rust/
   %% map swift: src/reading/languages/swift/

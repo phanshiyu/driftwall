@@ -10,6 +10,7 @@ use super::environment::Environment;
 use super::extract::extract_in;
 use super::{Facades, FileImports, ImportsError, reexport};
 use crate::code::Language;
+use crate::reading::languages::go::GoModules;
 use crate::reading::languages::python::{PythonLayout, python_roots};
 use crate::reading::languages::rust::{self, cargo_dependencies, library_crates};
 use crate::reading::languages::swift::{SwiftModules, swift_targets};
@@ -91,6 +92,7 @@ pub fn collect_with_facades(
     let projects = project_configs(root, files);
     let python = PythonLayout::new(&known, python_roots(root, files));
     let swift = SwiftModules::new(swift_targets(root, files));
+    let go = GoModules::load(root, files, &known);
     let vite = vite_roots(root, files);
     let aliases_of_vite = vite_aliases(root, files);
     let rust_paths = rust::path_modules(root, files, &known);
@@ -118,6 +120,7 @@ pub fn collect_with_facades(
             dependencies: &rust_dependencies,
         },
         swift: &swift,
+        go: &go,
     };
     let entries: Vec<(&PathBuf, &Language)> = files.iter().collect();
     // why: collected into an indexed Vec so the reported error never depends on thread scheduling.

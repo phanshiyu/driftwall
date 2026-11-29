@@ -897,7 +897,7 @@ is the only value; the line is given at most once.
   a file is a test file when its name or place says so for its language (TypeScript, JavaScript,
   Svelte and HTML: `*.test.*`, `*.spec.*`, or under `__tests__`, `test`, `tests`; Python:
   `test_*.py`, `*_test.py`, `conftest.py`, or under `tests` or `test`; Swift: under `Tests`, `Test`,
-  `tests` or `test`; shell: `test_*`, `*_test`, or under `test` or `tests`; Rust: a file under
+  `tests` or `test`; Go: `*_test.go`; shell: `test_*`, `*_test`, or under `test` or `tests`; Rust: a file under
   `tests`, named `tests.rs`, `*_test.rs` or `*_tests.rs`, or a file a `#[cfg(test)] mod` declaration
   pulls in). A file that holds only a `#[cfg(test)]` module is not a test file: the rule is about
   files, and the statements inside the module are test code, so they are never a production site.
@@ -940,7 +940,7 @@ words are plain comments.
   use exactly.
 - A name that ends in `*` is a prefix: `@scope/*` matches every package of the scope, `serde*`
   matches `serde`, `serde_json` and `serde_derive`, `node:*` every Node builtin. The `*` is only
-  valid last. The same holds for crates and Python and Swift modules: the prefix is applied to the
+  valid last. The same holds for crates and Python, Swift and Go modules: the prefix is applied to the
   name as recorded, and `-` and `_` are not folded, so `serde-*` matches no Rust crate (use `serde_*`).
 - Several lines may name one node and one kind: their names add up. The same name twice for one
   node and kind, across lines too, is a contract error at the second line, naming the first. A name
@@ -1115,6 +1115,7 @@ case-sensitive.
 | Svelte | `.svelte` |
 | Html | `.html`, `.htm`, only with a `<script` element |
 | Swift | `.swift` |
+| Go | `.go` |
 | Shell | `.sh`, `.bash`, `.zsh`, and extensionless files whose shebang names a shell |
 
 **Extensionless scripts.** Only a file whose name has no extension (`deploy`, `pre-commit`, and a
@@ -1206,7 +1207,7 @@ exit code. It lives on `Ownership` next to `excluded`:
 
 - **Not read**, `Ownership::unread`: a map from a key to the sorted set of walked files of that key.
   The key is the file extension (no dot, case-sensitive) when it is in the fixed table of common code
-  extensions `sh bash zsh swift c h cc cpp hpp m mm go java kt kts rb php cs lua dart scala ex exs
+  extensions `sh bash zsh swift c h cc cpp hpp m mm java kt kts rb php cs lua dart scala ex exs
   erl hs ml clj vue astro pl r sql ps1 cmd bat mc zig nim svelte html htm`, minus every extension the language
   table supports (so adding a language removes its extensions from `unread` by itself: `ts` is never
   here). A file with no extension at all whose first two bytes are `#!` has the key `shebang`. The
@@ -1367,7 +1368,8 @@ declare at the `node: *` line of its `.arch` file.
   containment, not edges; see "Rust resolution" below.
   A named import through a module that re-exports the name is attributed to the file that defines
   it, see "Re-exports".
-  Swift imports resolve through the targets of `Package.swift` (see "Swift resolution") and shell
+  Swift imports resolve through the targets of `Package.swift` (see "Swift resolution"), Go imports
+  through the modules of `go.mod` files to the files of a package directory (see "Go resolution") and shell
   `source` commands through literal and script-relative paths (see "Shell resolution").
 - Extraction is tree-sitter based and driven by a per-language table (extensions, grammar, query),
   not a trait hierarchy. Adding a language means adding a table entry and a query.
@@ -1887,6 +1889,60 @@ uses `Frame`. `import X.Y` without a keyword imports a submodule and uses no sym
 import always lands on the entry file, a node must own the whole target directory: see "Code
 units" for why `init` makes one node per target.
 
+### Go resolution
+
+A Go import names a package, which is a directory: every `.go` file of the directory is part of it,
+and the compiler sees them as a whole. An import therefore resolves to the files of the directory
+of the package, never to one file, and draws one edge per file like a Swift target does.
+
+**Files.** `.go` files are Go. A file whose name ends in `_test.go` is a test file (test flags, see
+"Import kind"), and is never the target of an import.
+
+**Import forms.** Every `import_spec` of the grammar is read: `import "p"`, `import alias "p"`,
+`import . "p"`, `import _ "p"`, the grouped `import ( .. )` with any mix of these, and a raw string
+(`` `p` ``). The line of an import is the line of its own spec, not of the `import` keyword of a
+group. Every import is `runtime`.
+
+**Modules.** `collect` reads every file named exactly `go.mod` in a directory at or above a Go file.
+It is read line by line, not with a grammar: the `module` line (its path may be quoted, and `//`
+starts a comment), the `require` lines (the single form and the `( .. )` block) and the `replace`
+lines (both forms) whose right side is a local directory, `./dir` or `../dir`. The root of a module is
+the directory of its `go.mod`. A `go.mod` with no `module` line declares nothing. `go.work` is not
+read: every `go.mod` is found anyway.
+
+**Resolution of an import path `P`**, in this order:
+
+1. `C` (cgo) is ignored: no edge and no package use.
+2. `./x`, `../x`, `.` and `..` (old GOPATH style) are relative to the directory of the importing
+   file. A path that leaves the repository is ignored.
+3. Else the repository module with the longest module path `M` such that `P == M` or `P` starts with
+   `M + "/"` is chosen, and the target directory is its root joined with the rest of `P`. A
+   `replace <module> => ./dir` in any `go.mod` whose `dir` is the root of a module of the repository
+   adds `<module>` as another path for that module, so `P` under `<module>` resolves into `dir`. A
+   replacement whose directory holds no `go.mod` of the repository is not followed.
+4. Any other path is a package use (see "Package uses").
+
+A resolved directory gives a resolution to every non-test `.go` file directly in it (not in
+subdirectories), among the known files, so excluded files count as targets. The importing file
+itself is dropped. A directory with no such file is an `unresolved-import`, like any other language's
+import that points into the repository and finds nothing.
+
+**Symbols.** The local name of an import is its alias, or else the last element of `P`, or the one
+before it when the last is a major version (`v2`, `v3`, ..). Every `name.Ident` of the file, a selector
+expression (`store.Open()`) or a qualified type (`store.Client`), records `Ident` as a symbol used of
+that import, on every file it resolves to. A dot import uses the whole package (`*`), a blank
+import (`_`) records no symbol. Shadowing is not tracked: a variable called like an import counts as
+the import.
+
+**Not handled.** Build constraints (`//go:build`, `_linux.go` suffixes): every file counts, as if
+all constraints held. The `vendor/` directory: files below it are excluded as vendored (see
+"Excluded files") and are targets like any excluded file, but the vendoring rules of the go tool are
+not followed. `internal/` visibility. The walk does not skip `testdata/` or directories whose name
+starts with `_`, as the go tool does: the walk is the same for every language, and such a directory
+may hold files of another. A package whose name differs from the last element of its path (a
+`go-x` repository that declares `package x`, `gopkg.in/yaml.v3`) uses no symbols unless
+it is imported with an alias. `//go:embed` is not read.
+
 ### Shell resolution
 
 A Shell file is read with the bash grammar; zsh and dash scripts are read the same way.
@@ -2270,6 +2326,7 @@ callers can decide what a type-only or test import is worth.
 - Python: files named `test_*.py`, `*_test.py` or `conftest.py`, or under a `tests` or `test`
   directory at any depth.
 - Swift: files under a directory named `Tests`, `Test`, `tests` or `test` at any depth.
+- Go: files whose name ends in `_test.go`.
 - Shell: files whose name up to the first `.` starts with `test_` or ends with `_test`, or under a
   `tests` or `test` directory at any depth.
 
@@ -2395,6 +2452,13 @@ the Swift runtime, the test modules and the manifest modules (`PackageDescriptio
 
 A module a target declares is a repository module and never a package, even when its entry file is
 missing.
+
+**Go.** An import path that is not `C`, not relative and in no module of the repository (see "Go
+resolution"). It is `stdlib` when the first `/`-element has no `.` (`fmt`, `net/http`), named by that
+element, as a Node builtin or a Python module is named by its top-level name: `net/http` is `net`,
+`encoding/json` is `encoding`. Otherwise it is `third-party`, named by the longest module path in the
+`require` lines of the `go.mod` that governs the importing file (the deepest one above it) that is
+`P` or a prefix of `P` at a `/` boundary, else by `P` itself.
 
 **Shell.** None: `source` reads repository files only.
 
@@ -3464,10 +3528,10 @@ names other nodes may use, and the rest of `imports` is compiled for tests only 
   (`spec.rs`), the types a resolver receives and answers with (`resolution.rs`), the re-export
   `Table`, the statement flags every language shares, the import queries, globs, string literals
   and repository paths.
-- `src/reading/languages/web/`, `python/`, `rust/`, `swift/` and `shell/` are one language each, with
+- `src/reading/languages/web/`, `python/`, `rust/`, `swift/`, `go/` and `shell/` are one language each, with
   its resolver, its statement rules, its grammar, what it reads from the repository (`tsconfig`,
   `package.json` and Vite for `web`, import roots for Python, `Cargo.toml` and `#[path]` for
-  Rust, SwiftPM targets for Swift) and its re-export table. `web/markup.rs` is the part
+  Rust, SwiftPM targets for Swift, `go.mod` modules for Go) and its re-export table. `web/markup.rs` is the part
   that reads Svelte and HTML through `src/markup/`.
 
 A language imports `syntax`, `contract` and `code` and nothing else (`web` also `markup`). It is handed

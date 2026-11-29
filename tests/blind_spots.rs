@@ -63,7 +63,7 @@ fn where_files() -> Vec<(&'static str, &'static str)> {
         ("a/.arch", "node: a\n"),
         ("a/main.ts", "export const a = 1;\n"),
         ("a/data.json", "{}\n"),
-        ("a/view.go", "package a\n"),
+        ("a/view.java", "package a\n"),
         ("a/vendor/lib.js", "export const v = 1;\n"),
         ("a/hidden.ts", "export const h = 1;\n"),
         ("loose/vendor/x.js", "export const x = 1;\n"),
@@ -84,8 +84,8 @@ fn where_says_what_every_kind_of_file_is() {
             0,
         ),
         (
-            "a/view.go",
-            "a/view.go: not read (go) in node a (via a/.arch)\n",
+            "a/view.java",
+            "a/view.java: not read (java) in node a (via a/.arch)\n",
             0,
         ),
         (
@@ -124,9 +124,9 @@ fn where_json_carries_the_kind_and_its_detail() {
         serde_json::from_str(&stdout(&output)).unwrap()
     };
     assert_eq!(
-        json_of("a/view.go"),
-        json!({"file": "a/view.go", "node": "a", "arch_file": "a/.arch",
-               "kind": "unread", "detail": "go", "owned_by": "tag"})
+        json_of("a/view.java"),
+        json!({"file": "a/view.java", "node": "a", "arch_file": "a/.arch",
+               "kind": "unread", "detail": "java", "owned_by": "tag"})
     );
     assert_eq!(
         json_of("a/vendor/lib.js"),

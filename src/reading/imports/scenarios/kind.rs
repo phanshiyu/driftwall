@@ -370,6 +370,7 @@ fn rs_with(source: &str, file: &str, repo: &[&str]) -> FileImports {
             dependencies: &BTreeMap::new(),
         },
         swift: &SwiftModules::default(),
+        go: &GoModules::default(),
     };
     extract_in(source, Language::Rust, Path::new(file), &env).expect("extract succeeds")
 }
