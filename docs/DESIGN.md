@@ -985,6 +985,95 @@ ordinary rule of the node `<feature>-<role>`, whose names add up with the writte
 
 `brief`, `neighbors` and `where` show the package uses (see "CLI surface").
 
+## Contract editing
+
+`diagram` also edits a contract as text, for a visual editor that has no business rewriting a file
+it only meant to change in one place. It is two pure functions, text in and text out, with no I/O:
+
+- `outline(source) -> Outline` lists the statements with their 1-indexed lines, in file order, so an
+  editor can show and select source lines. It is the `parse` error when the source does not parse.
+  `Outline` has `header_line`, `boundaries` (`id`, `label`, `parent`, `line`, `end_line`), `nodes`
+  (`id`, `label`, `parent`, `line`), `edges` (`from`, `to`, `kind`, `label`, `line`) and `directives`
+  (`kind`, `subject`, `text`, `line`). A label is as written, `None` for a bare id. An edge `kind`
+  is the `brief` JSON name (`implemented`, `planned`, `test`, `planned-test`, `type`, `planned-type`,
+  `type-test`, `planned-type-test`), and its `label` is only a display label, never `test` or
+  `type`. A directive `kind` is `budget`, `map`, `packages`, `forbid-packages`, `exports`, `order`,
+  `order-open`, `isolated`, `no-cycles`, `tests`, `facade`, `deny` or `each`; its `subject` is the
+  node before the colon (`facade` has one when it lists exactly one node), and `text` is the comment
+  after `%% `. A plain comment is not listed. Everything serialises with snake_case field names.
+- `apply(source, ops) -> Result<String, EditError>` applies `EditOp`s in order and all or none. An
+  `EditError` has the 0-indexed `index` of the op that failed and a `reason`; no text comes back.
+  An op is JSON `{"op": "<name>", ...}` with the fields below, and `EdgeKind` is written as in the
+  outline.
+
+Before every op the text must parse (except `set_source`, which may repair a text that does not).
+After every op the result is parsed again and its outline checked for the op's effect (the node
+exists under its new parent, the edge has its kind, and so on). If the result does not parse, the
+op fails with the parse error as the reason, so an edit never leaves a contract `lint` rejects.
+
+### Ops
+
+| op | does |
+| --- | --- |
+| `add_node {id, label?, parent?}` | writes `id["label"]` or a bare `id` after the last node written directly in `parent` (or at the top level). With none, after the `subgraph` line, or after the header. |
+| `set_label {id, label?}` | sets, replaces or removes the label of a node or a boundary. |
+| `move_node {id, parent?}` | moves the declaration line into another boundary or to the top level, after the last node there, reindented. Moving to where it is changes nothing. |
+| `delete_node {id}` | removes the declaration, every edge line with the node at an end, and every `budget`, `map`, `packages`, `forbid-packages`, `exports` line about it and a `facade` line that lists only it. |
+| `add_boundary {id, label?, parent?}` | writes `subgraph id["label"]` and `end` after the last boundary written directly in `parent` (or at the top level); with none, after the last node there, else after the `subgraph` line or the header. |
+| `delete_boundary {id}` | removes an empty boundary, its two lines. |
+| `add_edge {from, to, kind}` | writes `from <arrow> to` after the last edge line; with no edge, after the last top-level node or boundary `end`, else after the header. `kind` is written as `-->`, `-.->`, `-->\|test\|`, `-->\|type\|`, `-->\|type, test\|` and the dotted forms. |
+| `delete_edge {from, to}` | removes the line of the edge. |
+| `set_edge_kind {from, to, kind}` | rewrites that line only, with the new arrow. A display label (`-->\|uses\| b`) is kept when the new kind is plain `implemented` or `planned` and dropped for any other kind, which have their own label. The same kind changes nothing. |
+| `set_directive {kind, subject, value?}` | writes `%% <kind> <subject>: <value>` for `budget`, `map`, `packages`, `forbid-packages` or `exports`. The first existing line of that kind and subject is replaced in place and the others removed. With none, the line goes after the last directive line of that kind, or after the last non-blank line of the file. No `value` removes the lines. An empty `value` is valid for `packages` (`%% packages config:`). |
+| `rename_id {from, to}` | renames a node or boundary in its declaration, the edge lines that name it, the subject of a subject directive, and the ids in an `order`, `order open`, `isolated`, `deny`, `each` and `facade` line. Whole ids only: `core` is not found in `core-db`. |
+| `remove_line {line}` | removes a blank line, or a bare `%%` before the header (the `bare-comment` fix). |
+| `set_source {text}` | replaces the whole text, which must parse. |
+
+### Text rules
+
+- Every byte an op does not need to change stays: no reformatting, no reordering. Only the lines an
+  op names are written, and a line it writes is rebuilt as `<indent><statement>`, so trailing
+  spaces and extra spaces inside it do not survive.
+- Line ends. The first line end of the file is the one new lines get, and every other line keeps
+  its own, so a CRLF file stays CRLF. A file with no final newline has none after the edit: when a
+  line is added or removed at the end, the former last line gains or loses its end instead. A
+  leading byte order mark stays.
+- Indentation. A new line copies the indentation of its siblings: the line it follows, else another
+  child of the same boundary. With no sibling it is the indentation of the parent line (the
+  header, for the top level) plus one step, the shallowest indentation in the file, two spaces when
+  the file has none. A directive copies the indentation of the directive it follows.
+- Comments. A comment above a deleted statement stays, whether or not it described it. Nothing
+  tries to be clever. No op adds blank lines.
+- Ids must match `[A-Za-z][A-Za-z0-9_-]*`. A label is written as `["..."]` and the grammar reads
+  it up to the first `"`, so a label with a `"` fails (there is no escape), and so do an empty
+  label (it cannot be drawn: remove the label instead) and one with a line break. A directive
+  `value` with a line break fails. Ids Mermaid cannot draw (`class`, `end-user`) are accepted, as
+  by `parse`, and `rename_id` is how they are fixed.
+
+### Failure reasons
+
+An op fails, with its index, when:
+
+- an id is not valid, is already declared (`` `a` is already declared on line 5 ``) or is not a
+  declared node or boundary, and a parent is not a declared boundary;
+- a label cannot be written, see above;
+- `delete_node` finds the node still named by a line it will not rewrite: a `deny`, an `each`, an
+  `order` or an `isolated` line, or a `facade` line that lists other nodes too. The reason names
+  the line and its text (`` `a` is still named on line 21 (`%% deny a: store`): edit that line
+  first ``);
+- `delete_boundary` finds the boundary holding a line that is not blank, an edge ending at it, or
+  a directive naming it;
+- `rename_id` finds the id in the list of an `each` line. The words of an `each` list are roles or
+  fixed ends, which only the whole contract can tell apart, so the line is not rewritten. The
+  subject of an `each` line is renamed;
+- `add_edge` names a pair that already has an edge (either kind), or an end that is not declared;
+  `delete_edge` and `set_edge_kind` name a pair with no edge. The reverse pair is a different pair;
+- `set_directive` is given a kind that is not a subject directive;
+- `remove_line` is given a line that is out of range, not blank, or not a bare `%%` before the
+  header;
+- the result does not parse (a node moved out of a boundary that an edge needs, a budget with an
+  unknown measure, an undeclared node in a `packages` line), with the parse error as the reason.
+
 ## Ownership
 
 A `.arch` file contains `node: <id>` and, optionally, `scope: here` (comments start with `#`; each

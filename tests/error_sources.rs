@@ -19,7 +19,7 @@ mod witness {
 
     use driftwall::code::{Location, MapSite};
     use driftwall::contract::{Endpoint, GlobError, ModelError, NodeId};
-    use driftwall::diagram::{DiagramError, PictureError};
+    use driftwall::diagram::{DiagramError, EditError, PictureError};
     use driftwall::init::InitError;
     use driftwall::lint::LintError;
     use driftwall::ownership::{ArchProblem, OwnershipError};
@@ -120,6 +120,14 @@ mod witness {
         Nested,
         NoBlock,
     );
+    // why: `EditError` is a struct, so the enum macro's `match` does not fit; its one shape is the list.
+    impl Witness for EditError {
+        const TYPE: &'static str = "EditError";
+        const NAMES: &'static [&'static str] = &["EditError"];
+        fn name(&self) -> &'static str {
+            "EditError"
+        }
+    }
     witness!(LintError: Io, Diagram, Ownership, Imports);
     witness!(ViewsError: Lint, Ownership, OldContract, NewContract);
     witness!(
@@ -142,6 +150,7 @@ mod witness {
         GlobError::TYPE,
         ArchProblem::TYPE,
         DiagramError::TYPE,
+        EditError::TYPE,
         PictureError::TYPE,
         OwnershipError::TYPE,
         ImportsError::TYPE,
@@ -371,6 +380,15 @@ mod witness {
         ]
     }
 
+    impl Build for EditError {
+        fn build() -> Vec<Self> {
+            vec![Self {
+                index: 2,
+                reason: "`a` is not a declared node".to_owned(),
+            }]
+        }
+    }
+
     impl Build for PictureError {
         fn build() -> Vec<Self> {
             vec![
@@ -565,6 +583,11 @@ mod witness {
     #[test]
     fn views_error_does_not_repeat_its_cause() {
         check::<ViewsError>();
+    }
+
+    #[test]
+    fn edit_error_does_not_repeat_its_cause() {
+        check::<EditError>();
     }
 
     #[test]

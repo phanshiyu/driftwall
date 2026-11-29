@@ -629,7 +629,7 @@ fn claim_name(
 
 /// The text after the keyword when `text` is a `%% <keyword>` directive: a comment whose first word
 /// is `keyword`. Any other comment, and anything that is not a comment, is `None`.
-fn directive<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+pub(super) fn directive<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = text
         .strip_prefix("%%")?
         .trim_start()
@@ -719,7 +719,7 @@ pub(super) fn split_ident(s: &str) -> (&str, &str) {
 }
 
 /// Parses `["label"]` at the start of `s`, returning the label and whatever follows the `]`.
-fn parse_label(s: &str) -> Option<(&str, &str)> {
+pub(super) fn parse_label(s: &str) -> Option<(&str, &str)> {
     let inner = s.strip_prefix("[\"")?;
     let (label, tail) = inner.split_once('"')?;
     Some((label, tail.strip_prefix(']')?))

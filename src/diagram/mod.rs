@@ -5,8 +5,10 @@
 
 mod cycles;
 mod each;
+mod edit;
 mod error;
 mod label;
+mod outline;
 mod parse;
 mod picture;
 mod render;
@@ -28,17 +30,25 @@ mod each_rules_tests;
 #[cfg(test)]
 mod each_tests;
 #[cfg(test)]
+mod edit_own_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
 mod facade_tests;
 #[cfg(test)]
 mod nested_tests;
 #[cfg(test)]
 mod open_order_tests;
 #[cfg(test)]
+mod outline_tests;
+#[cfg(test)]
 mod picture_tests;
 #[cfg(test)]
 mod rules_tests;
 
+pub use edit::{EditError, EditOp, apply};
 pub use error::DiagramError;
+pub use outline::{Outline, OutlineBoundary, OutlineDirective, OutlineEdge, OutlineNode, outline};
 pub use parse::parse;
 pub use picture::{PictureError, picture};
 pub use render::render;
