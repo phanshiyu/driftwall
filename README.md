@@ -146,7 +146,7 @@ files that have a `<script>` element. Other files are not read. The exact file e
 | `driftwall brief [PATH]` | Print the whole architecture and its current state. Made for agents. Flags: `--contract FILE`, `--format text\|json`. |
 | `driftwall neighbors NODE [PATH]` | Print one component with every edge in or out, and the file and line of each import. Flags: `--contract FILE`, `--format text\|json`, `--files`, `--all-sites`. |
 | `driftwall diff --base REF [PATH]` | Show how the contract changed since a git ref, so a human can review it. Flags: `--contract FILE`, `--format text\|json`, `--exit-code` (exit 1 on any change), `--baseline FILE` (also report debt added). |
-| `driftwall render [PATH]` | Print a generated Mermaid picture of the contract, from the contract alone. Flags: `--contract FILE`, `--depth N` (boundaries at depth N as one box each), `--focus BOUNDARY` (one boundary in full, the rest as boxes), `--short-labels` (labels cut at the first `:`), `--built` (read the repository's ownership: a part that owns no file is dashed and marked `(no files)`, an arrow to it is dotted), `--update FILE.md` and `--check FILE.md` (keep `<!-- driftwall render -->` blocks of a Markdown file current; `--check` exits 1 when one is stale). |
+| `driftwall render [PATH]` | Print a generated Mermaid picture of the contract, from the contract alone. Flags: `--contract FILE`, `--format mermaid|svg` (`svg` is driftwall's own drawing: layers as horizontal bands, every id and arrow kind, and with `--built` edge status, budget bars and finding counts), `--depth N` (boundaries at depth N as one box each), `--focus BOUNDARY` (one boundary in full, the rest as boxes), `--short-labels` (labels cut at the first `:`), `--built` (read the repository's ownership: a part that owns no file is dashed and marked `(no files)`, an arrow to it is dotted), `--update FILE.md` and `--check FILE.md` (keep `<!-- driftwall render -->` blocks of a Markdown file current; `--check` exits 1 when one is stale). |
 
 To keep an overview in your docs that cannot drift, put a block in a Markdown file and let CI check
 it ([Contract picture](docs/DESIGN.md#contract-picture)):
@@ -262,6 +262,7 @@ diagram stops matching [`architecture.mmd`](architecture.mmd).
 flowchart LR
 
   subgraph engine["Engine"]
+    drawing["drawing: layout and SVG of a contract"]
     init["init: baseline generator"]
     lint["lint: reconcile code graph vs diagram"]
     views["views: brief, neighbors, where, diff"]
@@ -304,6 +305,7 @@ flowchart LR
   cli --> code
   cli --> contract
   cli --> diagram
+  cli --> drawing
   cli --> init
   cli --> lint
   cli --> report
@@ -311,6 +313,7 @@ flowchart LR
   cli --> views
   code --> contract
   diagram --> contract
+  drawing --> contract
   diagram --> results
   imports --> code
   imports --> syntax
@@ -338,6 +341,7 @@ flowchart LR
   tests -->|test| code
   tests -->|test| contract
   tests -->|test| diagram
+  tests -->|test| drawing
   tests -->|test| imports
   tests -->|test| init
   tests -->|test| lint
@@ -365,10 +369,11 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 8, files 15, lines 1900
+  %% budget cli: fan-out 9, files 15, lines 1900
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 30, lines 12500, interface 7
+  %% budget drawing: fan-out 1, files 14, lines 4500, interface 7
   %% budget go: fan-out 2, files 10, lines 1600, interface 6
   %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
@@ -388,6 +393,7 @@ flowchart LR
   %% packages cli: anyhow, clap, tempfile
   %% packages diagram: serde, thiserror
   %% packages imports: rayon, thiserror, tree_sitter
+  %% packages drawing: serde
   %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml
   %% packages lint: thiserror
@@ -414,6 +420,7 @@ flowchart LR
   %% map tests: tests/
   %% map views: src/views/
   %% map web: src/reading/languages/web/
+  %% map drawing: src/drawing/
   %% map go: src/reading/languages/go/
   %% map python: src/reading/languages/python/
   %% map rust: src/reading/languages/rust/

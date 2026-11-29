@@ -3230,7 +3230,7 @@ driftwall where <FILE> [--root DIR] [--contract FILE] [--format text|json]
 driftwall brief [PATH] [--contract FILE] [--format text|json]
 driftwall neighbors <NODE> [PATH] [--contract FILE] [--format text|json] [--files] [--all-sites]
 driftwall diff --base <REF> [PATH] [--contract FILE] [--format text|json] [--exit-code] [--baseline FILE]
-driftwall render [PATH] [--contract FILE] [--depth N | --focus BOUNDARY] [--short-labels] [--built]
+driftwall render [PATH] [--contract FILE] [--format mermaid|svg] [--depth N | --focus BOUNDARY] [--short-labels] [--built]
 driftwall render [PATH] [--contract FILE] (--update FILE.md | --check FILE.md)
 ```
 
@@ -3385,6 +3385,74 @@ Keeping a copy in Markdown. A block is a line `<!-- driftwall render [--depth N 
 <!-- driftwall render --depth 1 -->
 <!-- driftwall render end -->
 ```
+
+### Drawing
+
+`driftwall render --format svg` draws the contract with driftwall's own renderer (`src/drawing/`,
+which depends on `contract` only), not with Mermaid. `--format mermaid` is the default and is the
+picture of "Contract picture", byte for byte. `layout(contract, options)` returns a `Drawing`, plain
+geometry in px that serializes to JSON for a browser to draw (`width`, `height`, `containers`,
+`nodes`, `edges` with their SVG path `d`, label point and stroke width, and `layers`), and
+`svg(drawing)` writes it as one self-contained SVG. Both are pure.
+
+What Mermaid cannot draw, this draws: the ids `class`, `end`, `end-user`, `a--b` and `default`;
+labels with quotes, brackets, braces or parentheses (XML-escaped, never parsed); `%% order` layers as
+horizontal bands; and every arrow kind, by its stroke and not by a label.
+
+- Bands. The drawing reads top to bottom. The top-level boundaries and nodes are ranked into
+  horizontal bands, and a band is shaded across the page when a `%% order` chain lists a boundary in
+  it. A `%% order` chain is a hard constraint: the earlier boundary is in an earlier band (entry at
+  the top, shared at the bottom). Declared edges between two items are soft constraints, ranked by
+  longest path from source to target; a constraint that would close a cycle is dropped, hard ones
+  first, the rest in id order. An item nothing constrains is in the first band.
+- Rows. The items of a band, and the children of a boundary, are laid out in rows that wrap. They
+  are ordered by dependency first (a source before its target, by the same longest-path rank), then
+  by the barycentre of their neighbours' horizontal positions for 4 sweeps, then by id. A row wraps
+  at 1100 px at the top level, and a boundary wraps its rows at 1300 px shrunk by 15 % for each level
+  of nesting, never below 360 px. A boundary whose children no edge touches, and that has more than
+  four of them, lays them out as a grid of ceil(sqrt(n)) columns.
+- Size. A boundary is sized from its children, with padding and a title band. A boundary in the
+  `--depth N` set is one box of node size: every arrow into or out of what is inside ends on the box,
+  parallel arrows merge into one, and their counts add up. An arrow between a boundary and what it
+  holds, or inside one collapsed box, is not drawn.
+- Arrows. An arrow is a path of horizontal and vertical segments with a rounded corner at each bend.
+  It leaves the bottom of its source and enters the top of its target when the target is in a lower
+  row or band, the other way round for a higher one, goes across from side to side between two
+  neighbours of a row, and runs under both when they are in one row and not neighbours. All the
+  arrows that enter a box by one side share one port, so they share their last segment, and the
+  ports where arrows leave are spread along the side in the order of the other ends. A boundary
+  edge ends on the boundary's border.
+- Routing. Nodes and collapsed boundaries are obstacles, inflated by 10 px; no segment of an arrow
+  enters one other than its own ends, and a boundary's border is not an obstacle. The router is A* on
+  the grid lines through the obstacles' sides, the ports and the middle of wide gaps, with a cost of
+  the length plus 40 px a bend plus 25 px a crossing of an arrow to another target. A segment an
+  arrow to the same target already runs along costs 0.3 of its length and one used by an arrow to
+  another target 1.3, so arrows to one target form a trunk. Arrows are routed in the order of their
+  target and source ids. After routing, overlapping segments on one line that go to different
+  targets are spread into lanes 4 px apart, in target id order; the first and the last segment of an
+  arrow stay on their ports.
+  The stroke grows with the log of the import count when an overlay gives counts, and a merged
+  arrow with more than one site shows the count.
+- Overlay. With `--built` the drawing shows what the code says: per edge its status and sites (the
+  `brief` statuses), per node its budgets as bars (amber from 85 %, red over the limit) and its
+  findings, as a count on the node. An edge the code uses and the contract does not declare is drawn
+  too, as `undeclared`, unless a boundary edge covers it and it is no finding.
+- Styles. Implemented: solid. Planned: dashed. Test: thin, dotted, muted. Type: thin, solid, with an
+  open arrowhead. Undeclared: red, dashed. Stale: grey. Denied: red, with a cross at the middle.
+  Planned-realized: amber. A status colours the arrow and a kind sets its dashes and head.
+- Text. Widths come from a fixed table (Helvetica advances for printable ASCII, 1 em for anything
+  else), 13 px for nodes and 12 px bold for boundary titles, wrapped at 200 px at spaces or inside a
+  long word. No font file, no browser.
+- SVG. Colours are CSS custom properties with a `prefers-color-scheme: dark` override, the font stack
+  is `-apple-system, "Segoe UI", Helvetica, Arial, sans-serif`, and ids and labels are XML-escaped.
+- Determinism. Every list is sorted by id, never by declaration or hash order, and geometry is whole
+  px except lane offsets, printed with one decimal. The same contract gives the same bytes whatever
+  order it declares things in.
+
+The JSON of a `Drawing` has `layers` as bands (`boundary`, `y`, `h`) and, for each edge, `points`,
+the corners of its path before they are rounded.
+
+`--format svg` does not take `--focus`, `--short-labels`, `--update` or `--check` (exit 2).
 
 ### Grouped findings (text output)
 
@@ -3599,7 +3667,9 @@ are the only modules that combine `diagram`, `ownership` and `imports`. `where`'
 types (`Located`, `FileKind`, `Owner`, `Rule`, `WhereAnswer`) live in `results`, so `report` renders
 them and `cli` never touches `ownership`. `cli` also calls `diagram` directly for `render`, which
 reads the contract alone, and with `--built` asks `lint::scan_ownership` for the nodes that own a
-file, the one place that scans ownership for a lint, and hands that set to `diagram`.
+file, the one place that scans ownership for a lint, and hands that set to `diagram`. `drawing`
+(`src/drawing/`) lays a contract out and writes it as SVG; it depends on `contract` only, and `cli`
+fills its overlay from `lint::observe` and `views` for `render --format svg --built`.
 
 `ownership` picks the mechanism of "One mechanism per repository" in one place, `Mechanism::of`
 (maps when the contract has a `%% map` line, `.arch` tags otherwise), and every caller scans,

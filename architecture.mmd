@@ -4,6 +4,7 @@
 flowchart LR
 
   subgraph engine["Engine"]
+    drawing["drawing: layout and SVG of a contract"]
     init["init: baseline generator"]
     lint["lint: reconcile code graph vs diagram"]
     views["views: brief, neighbors, where, diff"]
@@ -46,6 +47,7 @@ flowchart LR
   cli --> code
   cli --> contract
   cli --> diagram
+  cli --> drawing
   cli --> init
   cli --> lint
   cli --> report
@@ -53,6 +55,7 @@ flowchart LR
   cli --> views
   code --> contract
   diagram --> contract
+  drawing --> contract
   diagram --> results
   imports --> code
   imports --> syntax
@@ -80,6 +83,7 @@ flowchart LR
   tests -->|test| code
   tests -->|test| contract
   tests -->|test| diagram
+  tests -->|test| drawing
   tests -->|test| imports
   tests -->|test| init
   tests -->|test| lint
@@ -107,10 +111,11 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 8, files 15, lines 1900
+  %% budget cli: fan-out 9, files 15, lines 1900
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 30, lines 12500, interface 7
+  %% budget drawing: fan-out 1, files 14, lines 4500, interface 7
   %% budget go: fan-out 2, files 10, lines 1600, interface 6
   %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
@@ -130,6 +135,7 @@ flowchart LR
   %% packages cli: anyhow, clap, tempfile
   %% packages diagram: serde, thiserror
   %% packages imports: rayon, thiserror, tree_sitter
+  %% packages drawing: serde
   %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml
   %% packages lint: thiserror
@@ -156,6 +162,7 @@ flowchart LR
   %% map tests: tests/
   %% map views: src/views/
   %% map web: src/reading/languages/web/
+  %% map drawing: src/drawing/
   %% map go: src/reading/languages/go/
   %% map python: src/reading/languages/python/
   %% map rust: src/reading/languages/rust/

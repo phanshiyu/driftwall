@@ -8,6 +8,7 @@
 - Go: build constraints, `vendor/` rules, `internal/` visibility and the go tool's skipping of `testdata/` and `_` directories are not followed.
 - A source file that is not valid UTF-8 no longer stops `lint`, `init` and `brief` with `cannot read`: invalid bytes are replaced and its imports are read.
 - `.go` files are no longer counted as `not read` in the `lint` note and `brief`.
+- `render --format svg` draws the contract with driftwall's own deterministic layout instead of Mermaid: `%% order` layers as horizontal bands, orthogonal arrows that cross no node, every id and label the parser accepts, and each arrow kind by its stroke; `--built` adds edge status and import counts, budget bars and finding counts, and `--depth N` collapses boundaries. `--format mermaid` stays the default.
 
 ## 0.6.1 - 2026-11-26
 

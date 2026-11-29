@@ -10,9 +10,10 @@ use driftwall::diagram;
 use driftwall::lint;
 use driftwall::results::{MarkdownSync, PictureView};
 
-use crate::args::RenderArgs;
+use crate::args::{RenderArgs, RenderFormat};
 use crate::commands::{Run, lint_options, require_directory};
 use crate::outcome::Outcome;
+use crate::svg;
 
 /// Prints the picture, or updates or checks the blocks of a Markdown file.
 ///
@@ -22,6 +23,9 @@ use crate::outcome::Outcome;
 pub fn run(args: &RenderArgs) -> Result<Run> {
     require_directory(&args.path)?;
     let options = lint_options(args.contract.as_ref());
+    if args.format == RenderFormat::Svg {
+        return svg::run(args, &options);
+    }
     if let Some(file) = &args.update {
         let synced = sync(args, &options.contract, file)?;
         if !synced.stale.is_empty() {

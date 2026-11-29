@@ -7,6 +7,7 @@
 pub mod code;
 pub mod contract;
 pub mod diagram;
+pub mod drawing;
 pub mod init;
 pub mod lint;
 pub mod markup;

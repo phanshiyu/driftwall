@@ -60,6 +60,13 @@ pub struct RenderArgs {
     /// Contract file, relative to PATH [default: architecture.mmd].
     #[arg(long, value_name = "FILE")]
     pub contract: Option<PathBuf>,
+    /// What to print: a Mermaid picture, or driftwall's own SVG drawing of the contract.
+    ///
+    /// `svg` draws the layers, the arrow kinds and every id the parser accepts. With `--built` it
+    /// shows what the code says: edge status and import counts, budget bars and finding counts. It
+    /// does not take `--focus`, `--short-labels`, `--update` or `--check`.
+    #[arg(long, value_enum, default_value_t = RenderFormat::Mermaid)]
+    pub format: RenderFormat,
     /// Draw every boundary at this depth (top level is 1) as one box, contents hidden.
     #[arg(
         long,
@@ -96,6 +103,15 @@ pub struct RenderArgs {
     /// an arrow with such an end is dotted. Reads the repository's ownership.
     #[arg(long, conflicts_with_all = ["update", "check"])]
     pub built: bool,
+}
+
+/// What `driftwall render` prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RenderFormat {
+    /// A generated Mermaid flowchart.
+    Mermaid,
+    /// An SVG drawn by driftwall.
+    Svg,
 }
 
 /// Output formats of the commands that present the architecture or a contract change.

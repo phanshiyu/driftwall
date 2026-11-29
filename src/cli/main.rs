@@ -11,6 +11,7 @@ mod locate;
 mod outcome;
 mod output;
 mod render;
+mod svg;
 mod views;
 
 use std::process::ExitCode;
