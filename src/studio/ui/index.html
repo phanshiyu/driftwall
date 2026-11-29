@@ -2,28 +2,101 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>driftwall studio</title>
+  <meta name="theme-color" content="#f6f8fa">
   <base href="/ui/">
   <link rel="stylesheet" href="./app.css">
 </head>
 <body>
-  <header id="review" hidden>
-    <div id="review-message"></div>
-    <input id="review-note" type="text" placeholder="Note for the agent (optional)">
-    <button id="accept" type="button">Accept</button>
-    <button id="reject" type="button">Reject</button>
-    <span id="review-status"></span>
-  </header>
-  <main>
-    <section id="canvas" aria-label="Architecture drawing"><div id="stage"></div></section>
-    <aside>
-      <h2 id="summary">loading</h2>
-      <p id="problem" hidden></p>
-      <h3 id="path"></h3>
-      <pre id="source"></pre>
+  <div id="topbar">
+    <strong class="brand">driftwall</strong>
+    <span id="m-repo" class="repo"></span>
+    <span id="m-badges" aria-label="Findings"></span>
+    <button id="m-menu" type="button" class="icon" aria-label="Menu" aria-expanded="false" aria-controls="menu-pop">&#8943;</button>
+  </div>
+  <header id="review" hidden></header>
+  <div id="body">
+    <aside id="nav" aria-label="Navigator" hidden>
+      <div class="tabs" role="tablist">
+        <button id="tab-outline" type="button" role="tab" aria-selected="true">Outline</button>
+        <button id="tab-issues" type="button" role="tab" aria-selected="false">Issues</button>
+        <button id="tab-changes" type="button" role="tab" aria-selected="false" hidden>Changes</button>
+      </div>
+      <div id="nav-body"></div>
     </aside>
-  </main>
-  <script type="module" src="./app.js"></script>
+    <main id="center">
+      <section id="canvas" aria-label="Architecture map">
+        <div id="toolbar" role="toolbar" aria-label="Tools">
+          <button id="tool-select" type="button" class="tool" aria-pressed="true" title="Select  V" aria-label="Select">&#10148;<kbd>V</kbd></button>
+          <button id="tool-hand" type="button" class="tool" aria-pressed="false" title="Pan  H, or hold Space" aria-label="Pan">&#9995;<kbd>H</kbd></button>
+          <button id="tool-node" type="button" class="tool" aria-pressed="false" title="Node  N" aria-label="Node">&#9645;<kbd>N</kbd></button>
+          <button id="tool-boundary" type="button" class="tool" aria-pressed="false" title="Boundary  B" aria-label="Boundary">&#9638;<kbd>B</kbd></button>
+          <button id="tool-arrow" type="button" class="tool" aria-pressed="false" title="Arrow  A" aria-label="Arrow">&#8594;<kbd>A</kbd></button>
+          <span class="sep"></span>
+          <button id="zoom-out" type="button" class="icon" aria-label="Zoom out" title="Zoom out  -">&minus;</button>
+          <span id="zoom" class="zoom" aria-live="off">100%</span>
+          <button id="zoom-in" type="button" class="icon" aria-label="Zoom in" title="Zoom in  +">+</button>
+          <button id="fit" type="button" title="Fit everything  F">Fit</button>
+          <span class="sep"></span>
+          <button id="undo" type="button" class="icon" aria-label="Undo" title="Undo  Cmd/Ctrl+Z" disabled>&#8630;</button>
+          <button id="redo" type="button" class="icon" aria-label="Redo" title="Redo  Shift+Cmd/Ctrl+Z" disabled>&#8631;</button>
+          <span id="badges" aria-label="Findings"></span>
+          <button id="menu-btn" type="button" class="icon" aria-label="Menu" aria-expanded="false" aria-controls="menu-pop" title="Menu">&#9776;</button>
+        </div>
+        <div id="menu-pop" hidden>
+          <div class="menu-head"><strong>driftwall</strong> <span id="repo" class="repo"></span></div>
+          <div class="search-box">
+            <input id="search" type="search" placeholder="Find a node or boundary  /" aria-label="Search nodes and boundaries" role="combobox" aria-expanded="false" aria-controls="search-results" autocomplete="off" spellcheck="false">
+            <div id="search-results" role="listbox" hidden></div>
+          </div>
+          <div class="menu-group" role="group" aria-label="Show">
+            <button id="flag-test" type="button" class="toggle" aria-pressed="true">Test edges</button>
+            <button id="flag-planned" type="button" class="toggle" aria-pressed="true">Planned edges</button>
+            <button id="flag-meters" type="button" class="toggle" aria-pressed="true">Meters</button>
+            <button id="flag-all" type="button" class="toggle" aria-pressed="false" title="Draw every edge at full strength, also in a dense graph">All edges</button>
+          </div>
+          <div class="menu-group" role="group" aria-label="Panes">
+            <button id="toggle-nav" type="button" class="toggle" aria-pressed="false" title="Outline and issues  [">Outline</button>
+            <button id="toggle-inspector" type="button" class="toggle" aria-pressed="false" title="Pin the inspector  ]">Pin inspector</button>
+            <button id="toggle-source" type="button" class="toggle" aria-pressed="false" title="Source  `">Source</button>
+            <button id="show-keys" type="button" class="toggle" title="Keyboard shortcuts  ?">Shortcuts</button>
+          </div>
+        </div>
+        <div id="minimap"></div>
+      </section>
+      <section id="source-pane" aria-label="Source" hidden>
+        <div id="src-grip" class="grip" role="separator" aria-orientation="horizontal" title="Drag to resize"></div>
+        <div class="src-head">
+          <strong>Source</strong>
+          <span id="src-status" class="muted small"></span>
+          <span id="src-problem" class="bad small" hidden></span>
+        </div>
+        <div id="src-scroll">
+          <div class="src-inner">
+            <pre id="gutter" aria-hidden="true"></pre>
+            <div id="marks" aria-hidden="true"></div>
+            <textarea id="source-text" spellcheck="false" wrap="off" aria-label="Contract source"></textarea>
+          </div>
+        </div>
+      </section>
+    </main>
+    <aside id="inspector" class="floating" aria-label="Inspector" hidden>
+      <div class="tabs"><strong class="tab-title">Inspector</strong><button id="pin" type="button" class="pin" aria-pressed="false" aria-label="Pin the inspector" title="Pin the inspector">&#128204;</button></div>
+      <div id="inspector-body"></div>
+    </aside>
+  </div>
+  <nav id="bottombar" aria-label="Map controls">
+    <button id="m-fit" type="button" aria-label="Fit everything"></button>
+    <button id="m-out" type="button" aria-label="Zoom out"></button>
+    <button id="m-in" type="button" aria-label="Zoom in"></button>
+    <button id="m-nav" type="button" aria-label="Outline" aria-pressed="false"></button>
+    <button id="m-inspect" type="button" aria-label="Inspector" aria-pressed="false"></button>
+    <button id="m-undo" type="button" aria-label="Undo" disabled></button>
+  </nav>
+  <div id="menu" role="menu" hidden></div>
+  <dialog id="dialog"></dialog>
+  <div id="toasts" aria-live="polite"></div>
+  <script type="module" src="./main.js"></script>
 </body>
 </html>

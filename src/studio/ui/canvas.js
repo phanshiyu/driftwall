@@ -1,0 +1,843 @@
+// The map: one SVG whose world group is panned and zoomed, redrawn per semantic-zoom level.
+
+import { allSelected, applyEdit, bus, nodeInfo, select, selectMany, store, undo } from "./api.js";
+import {
+  chooseLevel, deriveId, fitRect, fitTransform, LEVEL_PX, levelFor, MAX_K, rectOf, representative, visibleWorld, within, zoomAbout,
+} from "./geom.js";
+import { attachGestures } from "./gestures.js";
+import { drawFrame, drawNode, drawTile, svg } from "./items.js";
+import { describeEdge, drawEdge, edgeMembers, edgeShown, markers, sizeMarkers } from "./edges.js";
+import { containerKey, edgeKey, nodeKey } from "./review.js";
+import { setTool } from "./tools.js";
+
+let root, canvasSvg, world, defs, bands, over, tip, handle, rubber;
+let view = { x: 0, y: 0, k: 1 };
+let layer = null;
+let level = 0;
+let animation = 0;
+let infoTimer = 0;
+let hover = null;
+let hoverEdge = null;
+let declutterTimer = 0;
+const DENSE_EDGES = 40;
+const lastRects = new Map();
+
+const box = () => ({ w: root.clientWidth, h: root.clientHeight });
+const levelPx = () => (store.mobile ? Math.max(LEVEL_PX, root.clientWidth * 0.9) : LEVEL_PX);
+const insets = () => ({ top: store.insets?.top ?? 0, bottom: store.insets?.bottom ?? 0 });
+let flushing = 0;
+let settleTimer = 0;
+let gestures = null;
+let lastTouch = 0;
+let tipTimer = 0;
+const fixed = (n) => Math.round(n * 100) / 100;
+
+export function currentView() {
+  return { view, box: box(), level };
+}
+
+/**
+ * Moves the world group, once per frame, and nothing else. The text sizes and the level follow in
+ * `settle`, a moment after the view stopped changing: no DOM is rebuilt while a finger is moving.
+ */
+function applyView(next, { now = false } = {}) {
+  view = next;
+  if (now) {
+    cancelAnimationFrame(flushing);
+    flush();
+    return settle();
+  }
+  if (!flushing) flushing = requestAnimationFrame(flush);
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, 120);
+}
+
+function flush() {
+  flushing = 0;
+  world.setAttribute("transform", `translate(${fixed(view.x)} ${fixed(view.y)}) scale(${view.k})`);
+  bus.emit("view", currentView());
+}
+
+function settle() {
+  clearTimeout(settleTimer);
+  lod();
+  bus.emit("view", currentView());
+}
+
+function lod() {
+  if (!store.model) return;
+  const next = chooseLevel([...store.model.containers.values()], view.k, store.model.maxLevel, level, levelPx());
+  if (next !== level || !layer) return switchLevel(next);
+  paintLayer();
+}
+
+function paintLayer() {
+  const k = view.k;
+  sizeMarkers(defs, k);
+  for (const rec of layer.recs) rec.update(k);
+  placeHandle();
+  clearTimeout(infoTimer);
+  infoTimer = setTimeout(loadInfo, 120);
+  clearTimeout(declutterTimer);
+  declutterTimer = setTimeout(declutter, 50);
+}
+
+const overlap = (a, b) => a.left < b.right + 2 && a.right + 2 > b.left && a.top < b.bottom + 2 && a.bottom + 2 > b.top;
+
+/** Names placed outside their boxes that would sit on each other: each is lifted clear of the others. */
+function stagger() {
+  const names = [...layer.g.querySelectorAll(".item.node text.outside")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+  const placed = [];
+  for (const t of names) {
+    const base = Number(t.getAttribute("y"));
+    for (let row = 0; row < 4; row += 1) {
+      t.setAttribute("y", base - (row * 14) / view.k);
+      const r = t.getBoundingClientRect();
+      if (!placed.some((o) => overlap(r, o))) break;
+    }
+    placed.push(t.getBoundingClientRect());
+  }
+}
+
+/** Hides the count labels that would sit on a title, a label or a stronger count; the tooltip has them. */
+function declutter() {
+  if (!layer) return;
+  const obstacles = [...layer.g.querySelectorAll(".item text")]
+    .filter((t) => t.style.display !== "none")
+    .map((t) => t.getBoundingClientRect())
+    .filter((r) => r.width > 0);
+  stagger();
+  const counts = layer.recs.filter((r) => r.countEl && r.countEl.style.display !== "none").sort((a, b) => b.edge.count - a.edge.count);
+  const kept = [];
+  for (const rec of counts) {
+    const box = rec.countEl.getBoundingClientRect();
+    if ([...obstacles, ...kept].some((o) => overlap(box, o))) rec.countEl.style.display = "none";
+    else kept.push(box);
+  }
+}
+
+function loadInfo() {
+  const live = layer;
+  const area = visibleWorld(view, box());
+  for (const rec of live.recs) {
+    if (!rec.wantsInfo || rec.fetched) continue;
+    const n = store.model.nodes.get(rec.id);
+    if (n.x > area.x + area.w || n.x + n.w < area.x || n.y > area.y + area.h || n.y + n.h < area.y) continue;
+    rec.fetched = true;
+    nodeInfo(rec.id).then((info) => {
+      if (layer !== live) return;
+      rec.setInfo(info);
+      rec.update(view.k);
+    });
+  }
+}
+
+function buildLayer(lvl, animate) {
+  const { model, flags } = store;
+  const g = svg("g", { class: "lvl" });
+  const recs = [];
+  const add = (rec, id) => {
+    rec.id = id;
+    recs.push(rec);
+    g.append(rec.g);
+  };
+  const from = (item) => {
+    const old = lastRects.get(item.id);
+    return animate && old && (Math.abs(old.x - item.x) > 0.5 || Math.abs(old.y - item.y) > 0.5) ? old : undefined;
+  };
+  const containers = model.atlas.containers;
+  for (const c of containers) if (c.depth <= lvl) add(drawFrame(c, from(c)), c.id);
+  for (const c of containers) if (c.depth === lvl + 1) add(drawTile(c, from(c)), c.id);
+  for (const n of model.atlas.nodes) if (n.depth <= lvl + 1) add(drawNode(n, { model, flags }, from(n)), n.id);
+  const shown = model.atlas.levels[lvl].edges.filter((e) => edgeShown(e, flags));
+  // why: many unmerged arrows are unreadable at full strength; the hot ones are drawn over a faint field.
+  const merged = shown.reduce((sum, e) => sum + (e.members ?? 1), 0) / Math.max(1, shown.length);
+  const dense = shown.length > DENSE_EDGES && merged < 1.5 && !flags.all;
+  const edgeLayer = svg("g", { class: dense ? "edges faint" : "edges" });
+  g.append(edgeLayer);
+  for (const e of shown) {
+    const rec = drawEdge(e);
+    rec.edge = e;
+    recs.push(rec);
+    edgeLayer.append(rec.g);
+  }
+  return { level: lvl, g, recs };
+}
+
+function mount(next, fade) {
+  const old = layer;
+  layer = next;
+  if (fade) next.g.classList.add("fade-in");
+  world.insertBefore(next.g, over);
+  if (old) {
+    if (fade) {
+      old.g.classList.add("fade-out");
+      setTimeout(() => old.g.remove(), 220);
+    } else old.g.remove();
+  }
+  if (fade) requestAnimationFrame(() => requestAnimationFrame(() => next.g.classList.remove("fade-in")));
+  for (const rec of next.recs) {
+    const item = store.model.nodes.get(rec.id) ?? store.model.containers.get(rec.id);
+    if (item && !rec.edge) lastRects.set(rec.id, { x: item.x, y: item.y });
+  }
+  paintLayer();
+  paintSelection();
+}
+
+function switchLevel(next) {
+  level = next;
+  store.level = next;
+  mount(buildLayer(next, false), true);
+  bus.emit("level", next);
+}
+
+function rebuild() {
+  const { atlas } = store.model;
+  bands.replaceChildren(
+    ...atlas.layers.map((l, i) => svg("rect", { class: `layer${i % 2 ? " alt" : ""}`, x: 0, y: l.y, width: atlas.width, height: l.h })),
+  );
+  level = Math.min(level, store.model.maxLevel);
+  store.level = level;
+  mount(buildLayer(level, true), false);
+  bus.emit("level", level);
+}
+
+/* ---- selection, focus and the review glow ---- */
+
+function relatedAll(list) {
+  const out = { ids: new Set(), edges: new Set() };
+  for (const sel of list) {
+    const one = related(sel);
+    for (const id of one.ids) out.ids.add(id);
+    for (const key of one.edges) out.edges.add(key);
+  }
+  return out;
+}
+
+function related(sel) {
+  const { model } = store;
+  const ids = new Set();
+  const edges = new Set();
+  const edgeList = layer.recs.filter((r) => r.edge).map((r) => r.edge);
+  const touch = (match) => {
+    for (const e of edgeList) {
+      if (match(e)) {
+        ids.add(e.from);
+        ids.add(e.to);
+        edges.add(`${e.from}>${e.to}`);
+      }
+    }
+  };
+  if (sel.kind === "edge") {
+    ids.add(sel.from);
+    ids.add(sel.to);
+    edges.add(`${sel.from}>${sel.to}`);
+  } else {
+    const at = representative(model, sel.id, level);
+    const inside = (id) => within(model, id, sel.id);
+    for (const rec of layer.recs) if (!rec.edge && inside(rec.id)) ids.add(rec.id);
+    ids.add(at);
+    touch((e) => e.from === at || e.to === at || inside(e.from) || inside(e.to));
+  }
+  return { ids, edges };
+}
+
+function paintSelection() {
+  if (!layer) return;
+  const chosen = allSelected();
+  const keys = new Set(chosen.map((c) => (c.kind === "edge" ? `${c.from}>${c.to}` : c.id)));
+  const focus = chosen.length ? relatedAll(chosen) : null;
+  const diff = store.diff;
+  const model = store.model;
+  const hot = new Set(focus ? focus.edges : []);
+  if (hoverEdge) hot.add(hoverEdge);
+  if (hover) for (const key of related({ kind: model.nodes.has(hover) ? "node" : "container", id: hover }).edges) hot.add(key);
+  for (const rec of layer.recs) {
+    const cls = rec.g.classList;
+    if (rec.edge) {
+      const key = `${rec.edge.from}>${rec.edge.to}`;
+      cls.toggle("hot", hot.has(key));
+      cls.toggle("dim", Boolean(focus) && !focus.edges.has(key));
+      cls.toggle("sel", chosen.some((c) => c.kind === "edge") && keys.has(key));
+      const members = diff ? edgeMembers(model, level, rec.edge) : [];
+      cls.toggle("added", members.some((m) => diff.added.has(edgeKey(m.from, m.to))));
+      cls.toggle("changed", members.some((m) => diff.changed.has(edgeKey(m.from, m.to))));
+    } else {
+      cls.toggle("dim", Boolean(focus) && !focus.ids.has(rec.id));
+      cls.toggle("sel", chosen.some((c) => c.kind !== "edge" && c.id === rec.id));
+      const key = model.nodes.has(rec.id) ? nodeKey(rec.id) : containerKey(rec.id);
+      const subtree = (set) => (rec.g.dataset.kind === "tile" ? [...set].some((k) => within(model, k.slice(k.indexOf(":") + 1).split(">")[0], rec.id)) : set.has(key));
+      cls.toggle("added", Boolean(diff) && subtree(diff.added));
+      cls.toggle("changed", Boolean(diff) && subtree(diff.changed));
+    }
+  }
+}
+
+/* ---- view animation ---- */
+
+function animateTo(target, ms = 480) {
+  cancelAnimationFrame(animation);
+  const size = box();
+  const centre = (v) => ({ x: (size.w / 2 - v.x) / v.k, y: (size.h / 2 - v.y) / v.k });
+  const a = { ...view, c: centre(view) };
+  const c1 = centre(target);
+  const start = performance.now();
+  let lastSettle = start;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / ms);
+    const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+    const k = Math.exp(Math.log(a.k) + (Math.log(target.k) - Math.log(a.k)) * e);
+    const cx = a.c.x + (c1.x - a.c.x) * e;
+    const cy = a.c.y + (c1.y - a.c.y) * e;
+    applyView({ k, x: size.w / 2 - cx * k, y: size.h / 2 - cy * k });
+    if (t < 1) {
+      if (now - lastSettle > 180) {
+        lastSettle = now;
+        lod();
+      }
+      animation = requestAnimationFrame(step);
+    } else settle();
+  };
+  animation = requestAnimationFrame(step);
+}
+
+function go(target, animate = true) {
+  if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) animateTo(target);
+  else {
+    cancelAnimationFrame(animation);
+    applyView(target, { now: true });
+  }
+}
+
+export function fit(animate = true) {
+  const { atlas } = store.model;
+  const size = box();
+  const phone = store.mobile;
+  go(fitTransform({ w: atlas.width, h: atlas.height }, size, phone ? 12 : 28, insets(), phone ? 0 : 56), animate);
+}
+
+function flyToSelection(sel, animate = true) {
+  const { model } = store;
+  const ends = sel.kind === "edge" ? [sel.from, sel.to] : [sel.id];
+  const rects = ends.map((id) => rectOf(model, id)).filter(Boolean);
+  if (!rects.length) return;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const rect = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+  const { top, bottom } = insets();
+  // why: bars and sheets cover the edges of the canvas; the element is centred in what is left.
+  const area = { w: box().w, h: Math.max(60, box().h - top - bottom) };
+  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(MAX_K, 460 / rect.w) : 1.6);
+  target.y += top;
+  const need = levelFor(model, sel.kind === "edge" ? sel.from : sel.id);
+  if (need > 0 && chooseLevel([...model.containers.values()], target.k, model.maxLevel, 0, levelPx()) < need) {
+    // why: a deep element must be reachable: zoom in until its level opens.
+    const wide = [...model.containers.values()].filter((c) => c.depth === need);
+    const least = Math.min(...wide.map((c) => c.w));
+    target.k = Math.max(target.k, (levelPx() * 1.2) / Math.max(1, least));
+    target.x = area.w / 2 - (rect.x + rect.w / 2) * target.k;
+    target.y = top + area.h / 2 - (rect.y + rect.h / 2) * target.k;
+  }
+  go(target, animate);
+}
+
+/* ---- tooltips, handle, rubber band ---- */
+
+function showTip(lines, x, y) {
+  tip.replaceChildren(
+    ...lines.map((l) => {
+      const row = document.createElement("div");
+      row.className = l.head ? "tip-head" : l.dim ? "tip-dim" : l.mono ? "tip-mono" : "";
+      row.textContent = l.head ?? l.dim ?? l.text;
+      return row;
+    }),
+  );
+  tip.hidden = false;
+  const bounds = root.getBoundingClientRect();
+  const left = Math.min(x - bounds.left + 14, bounds.width - tip.offsetWidth - 8);
+  const top = Math.min(y - bounds.top + 16, bounds.height - tip.offsetHeight - 8);
+  tip.style.transform = `translate(${Math.max(8, left)}px, ${Math.max(8, top)}px)`;
+}
+
+function placeHandle() {
+  const id = hover ?? (store.sel?.kind === "node" && lastTouch ? store.sel.id : null);
+  if (!id || !layer) return void (handle.style.display = "none");
+  hover = id;
+  const item = store.model.nodes.get(id) ?? store.model.containers.get(id);
+  if (!item) return void (handle.style.display = "none");
+  handle.style.display = "";
+  const r = 6 / view.k;
+  const c = handle.firstChild;
+  c.setAttribute("cx", item.x + item.w);
+  c.setAttribute("cy", item.y + item.h / 2);
+  c.setAttribute("r", r);
+  c.setAttribute("stroke-width", 1.5 / view.k);
+  const big = handle.lastChild;
+  big.setAttribute("cx", item.x + item.w);
+  big.setAttribute("cy", item.y + item.h / 2);
+  big.setAttribute("r", (lastTouch ? 24 : 10) / view.k);
+}
+
+const toWorld = (e) => {
+  const b = root.getBoundingClientRect();
+  return { x: (e.clientX - b.left - view.x) / view.k, y: (e.clientY - b.top - view.y) / view.k };
+};
+
+/** Follows a pointer drag: `move` for each step, `up` once at the end (with whether it moved). */
+function drag(e, { move, up, threshold = 4 }) {
+  const start = { x: e.clientX, y: e.clientY };
+  let moved = false;
+  try { canvasSvg.setPointerCapture(e.pointerId); } catch {}
+  const onMove = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < threshold) return;
+    moved = true;
+    move?.(ev, start);
+  };
+  const onUp = (ev) => {
+    canvasSvg.removeEventListener("pointermove", onMove);
+    canvasSvg.removeEventListener("pointerup", onUp);
+    canvasSvg.removeEventListener("pointercancel", onUp);
+    up?.(ev, moved, ev.type === "pointerup");
+  };
+  canvasSvg.addEventListener("pointermove", onMove);
+  canvasSvg.addEventListener("pointerup", onUp);
+  canvasSvg.addEventListener("pointercancel", onUp);
+}
+
+const visibleItems = () => layer.recs.filter((r) => !r.edge);
+const itemRect = (id) => rectOf(store.model, id);
+const inside = (inner, outer) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+
+/** The innermost open frame or closed tile that contains the whole rect, or null at the top level. */
+function containerAround(rect) {
+  let best = null;
+  for (const c of store.model.atlas.containers) {
+    if (c.depth > level + 1 || !inside(rect, c)) continue;
+    if (!best || c.depth > best.depth) best = c;
+  }
+  return best?.id ?? null;
+}
+
+/** The node or tile nearest to a world point within 32 screen px, or the item under it. */
+function targetAt(ev, from) {
+  const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".item");
+  if (under && under.dataset.id !== from && under.dataset.kind !== "frame") return under.dataset.id;
+  const p = toWorld(ev);
+  let best = null;
+  let near = 32 / view.k;
+  for (const rec of visibleItems()) {
+    if (rec.id === from || rec.g.dataset.kind === "frame") continue;
+    const r = itemRect(rec.id);
+    const d = Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
+    if (d < near) {
+      near = d;
+      best = rec.id;
+    }
+  }
+  return best ?? (under && under.dataset.id !== from ? under.dataset.id : null);
+}
+
+function markDrop(id) {
+  for (const rec of layer.recs) if (!rec.edge) rec.g.classList.toggle("drop", id !== null && rec.id === id);
+}
+
+/** Rubber-band from an item to another one: the target snaps and glows; releasing adds the edge. */
+function connect(e, from, startAt) {
+  const rect = itemRect(from);
+  const sx = startAt ? startAt.x : rect.x + rect.w;
+  const sy = startAt ? startAt.y : rect.y + rect.h / 2;
+  root.classList.add("connecting");
+  rubber.style.display = "";
+  let target = null;
+  drag(e, {
+    threshold: 0,
+    move(ev) {
+      const p = toWorld(ev);
+      rubber.setAttribute("d", `M ${sx} ${sy} L ${p.x} ${p.y}`);
+      rubber.setAttribute("stroke-width", 2 / view.k);
+      target = targetAt(ev, from);
+      markDrop(target);
+    },
+    up(ev, moved, ok) {
+      root.classList.remove("connecting");
+      rubber.style.display = "none";
+      markDrop(null);
+      if (!target || !ok || !moved) return;
+      const to = target;
+      applyEdit([{ op: "add_edge", from, to, kind: ev.altKey ? "planned" : "implemented" }]).then((r) => r.ok && select({ kind: "edge", from, to }));
+    },
+  });
+}
+
+/** Drags a node: the boundary under the pointer glows and the node moves into it on release. */
+function dragNode(e, id, shift) {
+  const home = itemRect(id);
+  const rec = layer.recs.find((r) => r.id === id && !r.edge);
+  const parent = store.model.nodes.get(id).parent;
+  let target = parent;
+  const put = (x, y) => (rec.g.style.transform = `translate(${x}px, ${y}px)`);
+  drag(e, {
+    move(ev, start) {
+      rec.g.classList.add("dragging");
+      put(home.x + (ev.clientX - start.x) / view.k, home.y + (ev.clientY - start.y) / view.k);
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".item");
+      const id2 = under?.dataset.id ?? null;
+      target = !id2 ? null : store.model.nodes.has(id2) ? store.model.nodes.get(id2).parent : id2;
+      markDrop(target !== parent ? target : null);
+      root.classList.toggle("drop-top", target === null && parent !== null);
+    },
+    up(ev, moved, ok) {
+      root.classList.remove("drop-top");
+      markDrop(null);
+      rec.g.classList.remove("dragging");
+      if (!moved) return select({ kind: "node", id }, { toggle: shift });
+      put(home.x, home.y); // why: the layout is automatic, so a node dropped where it already is snaps back
+      if (!ok || target === parent) return;
+      applyEdit([{ op: "move_node", id, ...(target ? { parent: target } : {}) }]);
+    },
+  });
+}
+
+/** Clicks select; a drag over empty space selects everything inside the rectangle. */
+function clickOrBox(e, pick, shift) {
+  const rect = Object.assign(document.createElement("div"), { className: "box-select" });
+  const bounds = root.getBoundingClientRect();
+  drag(e, {
+    move(ev, start) {
+      if (!rect.isConnected) root.append(rect);
+      const x = Math.min(start.x, ev.clientX) - bounds.left;
+      const y = Math.min(start.y, ev.clientY) - bounds.top;
+      rect.style.cssText = `left:${x}px;top:${y}px;width:${Math.abs(ev.clientX - start.x)}px;height:${Math.abs(ev.clientY - start.y)}px`;
+    },
+    up(ev, moved) {
+      rect.remove();
+      if (!moved) return select(pick, { toggle: shift });
+      const a = toWorld({ clientX: Math.min(e.clientX, ev.clientX), clientY: Math.min(e.clientY, ev.clientY) });
+      const b = toWorld({ clientX: Math.max(e.clientX, ev.clientX), clientY: Math.max(e.clientY, ev.clientY) });
+      const area = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+      const hits = visibleItems().filter((r) => r.g.dataset.kind !== "frame" && inside(itemRect(r.id), area));
+      const picked = hits.map((r) => ({ kind: store.model.nodes.has(r.id) ? "node" : "container", id: r.id }));
+      selectMany(shift ? [...allSelected(), ...picked] : picked);
+    },
+  });
+}
+
+/** Drag a rectangle: the nodes inside become the members of a new boundary. */
+function drawBoundary(e) {
+  const rect = Object.assign(document.createElement("div"), { className: "box-select boundary" });
+  const bounds = root.getBoundingClientRect();
+  drag(e, {
+    threshold: 3,
+    move(ev, start) {
+      if (!rect.isConnected) root.append(rect);
+      rect.style.cssText = `left:${Math.min(start.x, ev.clientX) - bounds.left}px;top:${Math.min(start.y, ev.clientY) - bounds.top}px;width:${Math.abs(ev.clientX - start.x)}px;height:${Math.abs(ev.clientY - start.y)}px`;
+    },
+    up(ev, moved, ok) {
+      rect.remove();
+      setTool("select");
+      if (!moved || !ok) return;
+      const a = toWorld({ clientX: Math.min(e.clientX, ev.clientX), clientY: Math.min(e.clientY, ev.clientY) });
+      const b = toWorld({ clientX: Math.max(e.clientX, ev.clientX), clientY: Math.max(e.clientY, ev.clientY) });
+      const area = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+      const members = visibleItems().filter((r) => r.g.dataset.kind === "node" && inside(itemRect(r.id), area)).map((r) => r.id);
+      const parents = new Set(members.map((m) => store.model.nodes.get(m).parent));
+      createBoundary(members, parents.size === 1 ? [...parents][0] : containerAround(area));
+    },
+  });
+}
+
+function pickEdge(target) {
+  const g = target.closest?.(".edge-g");
+  return g ? { kind: "edge", from: g.dataset.from, to: g.dataset.to } : null;
+}
+
+function pickItem(target) {
+  const g = target.closest?.(".item");
+  if (!g) return null;
+  return { kind: store.model.nodes.has(g.dataset.id) ? "node" : "container", id: g.dataset.id, frame: g.dataset.kind === "frame" };
+}
+
+function startPan(e) {
+  cancelAnimationFrame(animation);
+  root.classList.add("panning");
+  let last = { x: e.clientX, y: e.clientY };
+  drag(e, {
+    threshold: 0,
+    move(ev) {
+      applyView({ ...view, x: view.x + ev.clientX - last.x, y: view.y + ev.clientY - last.y });
+      last = { x: ev.clientX, y: ev.clientY };
+    },
+    up: () => root.classList.remove("panning"),
+  });
+}
+
+/** A touch on the map in the select or hand tool: the handle connects, everything else is a gesture. */
+function onTouch(e) {
+  lastTouch = performance.now();
+  cancelAnimationFrame(animation);
+  if (!gestures.active() && e.target.closest(".handle") && hover) return connect(e, hover);
+  gestures.down(e);
+}
+
+/** What a tap shows: the selection, the arrow's tooltip, the neighbourhood a hover would light up. */
+function tapAt(ev) {
+  const under = document.elementFromPoint(ev.clientX, ev.clientY) ?? ev.target;
+  const edge = pickEdge(under);
+  const item = pickItem(under);
+  const pick = item && !item.frame ? item : (edge ?? item);
+  tip.hidden = true;
+  if (edge && (!item || item.frame)) {
+    const rec = layer.recs.find((r) => r.g.dataset.from === edge.from && r.g.dataset.to === edge.to);
+    if (rec) describeEdge(store.model, level, rec.edge, [...layer.recs].some((r) => r.wantsInfo), (lines) => showTip(lines, ev.clientX, ev.clientY));
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => (tip.hidden = true), 3500);
+  }
+  hover = pick && pick.kind !== "edge" && !pick.frame ? pick.id : null;
+  hoverEdge = null;
+  placeHandle();
+  select(pick ? (pick.kind === "edge" ? pick : { kind: pick.kind, id: pick.id }) : null);
+}
+
+/** A press: the element under the finger is selected and its menu opens there. */
+function pressAt(ev) {
+  const under = document.elementFromPoint(ev.clientX, ev.clientY) ?? ev.target;
+  const pick = pickItem(under);
+  if (pick && !pick.frame) select(pick);
+  navigator.vibrate?.(8);
+  bus.emit("menu", { x: ev.clientX, y: ev.clientY, target: pick ? { kind: pick.kind, id: pick.id } : { kind: "canvas", at: toWorld(ev) } });
+}
+
+/** A one-finger drag that starts on the selected node moves it; anywhere else it pans. */
+function claimDrag(ev) {
+  const under = document.elementFromPoint(ev.clientX, ev.clientY) ?? ev.target;
+  const pick = pickItem(under);
+  if (!pick || pick.kind !== "node" || allSelected().length !== 1 || store.sel?.id !== pick.id) return false;
+  dragNode(ev, pick.id, false);
+  return true;
+}
+
+/** Two quick taps, or a double click: rename what is under the pointer, or add a node there. */
+function doubleAt(x, y, under) {
+  const pick = pickItem(under);
+  const at = toWorld({ clientX: x, clientY: y });
+  const title = pick?.frame && at.y < (rectOf(store.model, pick.id)?.y ?? 0) + 30;
+  if (pick && (!pick.frame || title)) return startRename(pick.id);
+  if (!pickEdge(under)) createNode(pick ? pick.id : null);
+}
+
+function onDown(e) {
+  if (e.pointerType === "touch" && (store.tool === "select" || store.tool === "hand")) return onTouch(e);
+  if (e.button === 1 || (e.button === 0 && (store.tool === "hand" || spaceDown))) return startPan(e);
+  if (e.button !== 0) return;
+  cancelAnimationFrame(animation);
+  const pick = pickEdge(e.target) ?? pickItem(e.target);
+  if (store.tool === "node") return drag(e, { threshold: 0, up: (ev, moved, ok) => ok && createNode(containerAround({ ...toWorld(ev), w: 0, h: 0 })) });
+  if (store.tool === "boundary") return drawBoundary(e);
+  if (store.tool === "arrow") {
+    if (!pick || pick.kind === "edge") return;
+    return connect(e, pick.id, toWorld(e));
+  }
+  if (e.target.closest(".handle") && hover) return connect(e, hover);
+  if (pick?.kind === "node") return dragNode(e, pick.id, e.shiftKey);
+  clickOrBox(e, pick, e.shiftKey);
+}
+
+function onHover(e) {
+  if (e.pointerType === "touch") return;
+  if (root.classList.contains("connecting") || root.classList.contains("panning")) return;
+  const edge = e.target.closest?.(".edge-g");
+  const edgeKey = edge ? `${edge.dataset.from}>${edge.dataset.to}` : null;
+  if (edgeKey !== hoverEdge) {
+    hoverEdge = edgeKey;
+    paintSelection();
+  }
+  if (edge) {
+    const rec = layer.recs.find((r) => r.g === edge);
+    const street = [...layer.recs].some((r) => r.wantsInfo);
+    describeEdge(store.model, level, rec.edge, street, (lines) => showTip(lines, e.clientX, e.clientY));
+  } else tip.hidden = true;
+  if (e.target.closest(".handle")) return;
+  const item = e.target.closest?.(".item.node, .item.tile");
+  const next = item?.dataset.id ?? null;
+  if (next !== hover) {
+    hover = next;
+    placeHandle();
+    paintSelection();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  cancelAnimationFrame(animation);
+  const b = root.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) {
+    const factor = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01));
+    applyView(zoomAbout(view, factor, e.clientX - b.left, e.clientY - b.top));
+  } else applyView({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
+}
+
+/* ---- creating in place ---- */
+
+const taken = () => new Set([...store.model.decl.keys()]);
+
+/** Adds a node under `parent`, selects it and asks for its name; Esc takes it back. */
+async function createNode(parent) {
+  const id = deriveId("new node", taken());
+  const r = await applyEdit([{ op: "add_node", id, ...(parent ? { parent } : {}) }], { quiet: true });
+  if (!r.ok) return;
+  setTool("select");
+  select({ kind: "node", id }, { fly: levelFor(store.model, id) > level });
+  setTimeout(() => startRename(id, { fresh: true }), levelFor(store.model, id) > level ? 700 : 120);
+}
+
+async function createBoundary(members, parent) {
+  const id = deriveId("new boundary", taken());
+  const ops = [{ op: "add_boundary", id, ...(parent ? { parent } : {}) }, ...members.map((m) => ({ op: "move_node", id: m, parent: id }))];
+  const r = await applyEdit(ops, { quiet: true });
+  if (!r.ok) return;
+  select({ kind: "container", id });
+  setTimeout(() => startRename(id, { fresh: true }), 150);
+}
+
+/** The inline editor of a label. A fresh element is named by it (its id follows) or taken back. */
+function startRename(id, { fresh = false } = {}) {
+  const rec = layer.recs.find((r) => r.id === id && !r.edge);
+  const decl = store.model.decl.get(id);
+  if (!rec || !decl) return;
+  const r = rec.g.getBoundingClientRect();
+  const b = root.getBoundingClientRect();
+  const input = document.createElement("input");
+  input.className = "rename";
+  input.value = fresh ? "" : (decl.label ?? id);
+  input.placeholder = fresh ? "Name it" : id;
+  input.setAttribute("aria-label", `Label of ${id}`);
+  const width = Math.max(190, Math.min(r.width, 420));
+  const top = Math.max(8, Math.min(r.top - b.top + 6, b.height - 40));
+  input.style.cssText = store.mobile
+    ? `left:8px;right:8px;top:${insets().top + 8}px`
+    : `left:${Math.max(8, r.left - b.left + (r.width - width) / 2)}px;top:${top}px;width:${width}px`;
+  let closed = false;
+  const done = (commit) => {
+    if (closed) return;
+    closed = true;
+    const label = input.value.trim();
+    input.remove();
+    if (fresh) {
+      if (!commit || !label) return undo();
+      const next = deriveId(label, new Set([...taken()].filter((x) => x !== id)));
+      const ops = [...(next === id ? [] : [{ op: "rename_id", from: id, to: next }]), { op: "set_label", id: next, label }];
+      return applyEdit(ops, { record: false, say: `added ${store.model.nodes.has(id) ? "node" : "boundary"} ${next}` }).then((res) => res.ok && select({ kind: store.model.nodes.has(next) ? "node" : "container", id: next }));
+    }
+    if (commit && label !== (decl.label ?? "")) applyEdit([{ op: "set_label", id, ...(label ? { label } : {}) }]);
+  };
+  input.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter") done(true);
+    if (ev.key === "Escape") done(false);
+  });
+  input.addEventListener("blur", () => done(true));
+  root.append(input);
+  input.focus();
+  input.select();
+}
+
+/** Where a selection is on screen, as a rect in the canvas, or null when it is not drawn. */
+export function screenRect(sel) {
+  if (!store.model || !sel) return null;
+  const ends = sel.kind === "edge" ? [sel.from, sel.to] : [sel.id];
+  const rects = ends.map((id) => rectOf(store.model, id)).filter(Boolean);
+  if (!rects.length) return null;
+  const x0 = Math.min(...rects.map((r) => r.x));
+  const y0 = Math.min(...rects.map((r) => r.y));
+  const x1 = Math.max(...rects.map((r) => r.x + r.w));
+  const y1 = Math.max(...rects.map((r) => r.y + r.h));
+  const b = root.getBoundingClientRect();
+  return { left: b.left + view.x + x0 * view.k, top: b.top + view.y + y0 * view.k, right: b.left + view.x + x1 * view.k, bottom: b.top + view.y + y1 * view.k };
+}
+
+let spaceDown = false;
+
+export function initCanvas(element) {
+  root = element;
+  canvasSvg = svg("svg", { id: "map", role: "img", "aria-label": "Architecture map" });
+  defs = markers();
+  bands = svg("g", { class: "bands" });
+  over = svg("g", { class: "over" });
+  handle = svg("g", { class: "handle", style: "display:none" }, svg("circle", {}), svg("circle", { class: "grab" }));
+  rubber = svg("path", { class: "rubber", style: "display:none" });
+  over.append(handle, rubber);
+  world = svg("g", { id: "world" }, bands, over);
+  canvasSvg.append(defs, world);
+  tip = Object.assign(document.createElement("div"), { id: "tip", hidden: true });
+  root.append(canvasSvg, tip);
+  canvasSvg.addEventListener("pointerdown", onDown);
+  canvasSvg.addEventListener("pointermove", onHover);
+  canvasSvg.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "touch") return;
+    tip.hidden = true;
+    hoverEdge = null;
+    if (!root.classList.contains("connecting")) {
+      hover = null;
+      placeHandle();
+      paintSelection();
+    }
+  });
+  canvasSvg.addEventListener("wheel", onWheel, { passive: false });
+  canvasSvg.addEventListener("dblclick", (e) => {
+    // why: the pointer is captured by the svg, so the event target is not the item under it.
+    if (performance.now() - lastTouch > 800) doubleAt(e.clientX, e.clientY, document.elementFromPoint(e.clientX, e.clientY) ?? e.target);
+  });
+  canvasSvg.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (performance.now() - lastTouch < 1500) return;
+    const pick = pickItem(e.target);
+    if (pick && !pick.frame) select(pick);
+    bus.emit("menu", { x: e.clientX, y: e.clientY, target: pick ? { kind: pick.kind, id: pick.id } : { kind: "canvas", at: toWorld(e) } });
+  });
+  gestures = attachGestures(canvasSvg, {
+    view: () => view,
+    setView: (v) => applyView(v),
+    done: settle,
+    tap: tapAt,
+    longPress: pressAt,
+    doubleTap: (ev) => doubleAt(ev.clientX, ev.clientY, document.elementFromPoint(ev.clientX, ev.clientY) ?? ev.target),
+    takeover: claimDrag,
+  });
+  bus.on("fit", () => fit());
+  bus.on("zoom-by", (factor) => {
+    const size = box();
+    const { top, bottom } = insets();
+    go(zoomAbout(view, factor, size.w / 2, top + (size.h - top - bottom) / 2), true);
+  });
+  bus.on("pan-to", ({ x, y }) => {
+    const size = box();
+    go({ ...view, x: size.w / 2 - x * view.k, y: size.h / 2 - y * view.k }, false);
+  });
+  bus.on("rename", startRename);
+  bus.on("space", (down) => {
+    spaceDown = down;
+    root.classList.toggle("space", down);
+  });
+  bus.on("tool", (tool) => {
+    for (const name of ["select", "hand", "node", "boundary", "arrow"]) root.classList.toggle(`tool-${name}`, tool === name);
+  });
+  bus.on("selection", ({ sel, fly }) => {
+    if (lastTouch && sel?.kind === "node") hover = sel.id;
+    else if (!sel && lastTouch) hover = null;
+    placeHandle();
+    paintSelection();
+    if (sel && fly) flyToSelection(sel, true);
+  });
+  bus.on("flags", () => store.model && rebuild());
+  bus.on("review-paint", paintSelection);
+  let first = true;
+  bus.on("state", () => {
+    rebuild();
+    if (first) {
+      first = false;
+      if (store.sel) flyToSelection(store.sel, false);
+      else fit(false);
+    }
+  });
+  new ResizeObserver(() => store.model && bus.emit("view", currentView())).observe(root);
+}

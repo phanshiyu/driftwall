@@ -285,8 +285,8 @@ fn the_page_and_its_files_are_served_without_cors_and_nothing_else_is() {
     let index = studio.get("/");
     assert_eq!(index.status, 200);
     assert!(index.head.contains("text/html"));
-    assert!(index.body.contains("app.js"));
-    let js = studio.get("/ui/app.js");
+    assert!(index.body.contains("main.js"));
+    let js = studio.get("/ui/main.js");
     assert!(js.head.contains("text/javascript"), "{}", js.head);
     assert!(studio.get("/ui/app.css").head.contains("text/css"));
     for missing in [

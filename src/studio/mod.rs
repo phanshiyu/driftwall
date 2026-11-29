@@ -14,6 +14,7 @@ mod review;
 mod session;
 mod stamp;
 mod token;
+mod wire;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -125,11 +126,9 @@ pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioE
         .as_ref()
         .map(|_| Instant::now() + Duration::from_secs(options.timeout_secs));
     let token = token::generate().map_err(StudioError::Token)?;
-    let server = tiny_http::Server::http(("127.0.0.1", options.port)).map_err(StudioError::Bind)?;
-    let port = server
-        .server_addr()
-        .to_ip()
-        .map_or(options.port, |address| address.port());
+    let server = wire::Server::bind(options.port, http::MAX_BODY, http::MAX_DRAIN)
+        .map_err(|error| StudioError::Bind(Box::new(error)))?;
+    let port = server.port();
     // why: the first scan takes seconds; the URL is out first, and early requests wait in the socket.
     let url = format!("http://127.0.0.1:{port}/#t={token}");
     (options.announce)(&format!("studio: {url}\n"));

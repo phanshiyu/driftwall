@@ -239,6 +239,20 @@ Every kind of finding, with its severity, is listed in
 [Rules (violation kinds)](docs/DESIGN.md#rules-violation-kinds). `lint` prints `text`, `json`
 (stable, for agents) or `sarif` (for code scanning).
 
+## driftwall studio
+
+`driftwall studio` opens a local visual editor of the contract: a map that zooms like a map (layers
+and boundaries, then nodes, then a node's files, interface and packages), the lint findings, the
+source, and every edit written back as a minimal change to `architecture.mmd`. Drag from a node to
+another to add an edge, double click to rename, Cmd/Ctrl+Z to undo. It serves `127.0.0.1` only,
+behind a random token, and writes nothing but the contract.
+It works on a phone too: pinch and drag the map, tap a node for its summary, pull the sheet up for the
+full form. The server listens on `127.0.0.1` only, so a phone reaches it through a port forward.
+
+![The contract of this repository, zoomed out](docs/studio-overview.png)
+
+![Inside the `lint` node](docs/studio-street.png)
+
 ## Use it with AI coding agents
 
 Agents drift fastest, so give them the contract up front and check their work:
@@ -403,7 +417,7 @@ flowchart LR
   %% budget rust: fan-out 2, files 24, lines 4200, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
   %% budget studio: fan-out 7, files 14, lines 3500, interface 3
-  %% budget studio-ui: files 16, lines 4000
+  %% budget studio-ui: files 18, lines 4000
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
   %% budget syntax: files 12, lines 900, interface 30
   %% budget views: fan-out 6, files 13, lines 2300, interface 11
@@ -413,7 +427,7 @@ flowchart LR
   %% packages diagram: serde, thiserror
   %% packages imports: rayon, thiserror, tree_sitter
   %% packages drawing: serde
-  %% packages studio: getrandom, serde, serde_json, thiserror, tiny_http
+  %% packages studio: getrandom, serde, serde_json, thiserror
   %% packages studio-ui:
   %% packages go: tree_sitter, tree_sitter_go
   %% packages init: serde, serde_json, thiserror, toml

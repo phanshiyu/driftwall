@@ -3727,8 +3727,8 @@ It writes files, so a request must prove it is wanted.
 
 ### Files
 
-`GET /` is `index.html`. `GET /ui/<file>` is a file of an explicit list (`index.html`, `app.js`,
-`app.css`) with its content type; no path reaches any other file. Anything else is `404`. Neither
+`GET /` is `index.html`. `GET /ui/<file>` is a file of an explicit list (`index.html`, `app.css` and the ES modules of
+"The page") with its content type; no path reaches any other file. Anything else is `404`. Neither
 needs the token, so the page can load before it has read the token from its fragment.
 
 ### API
@@ -3807,6 +3807,106 @@ everywhere. The two review endpoints are `404` outside review mode.
 The studio asks the entry point for what only `report` can render (the JSON of `lint`, `brief`,
 `neighbors` and `diff`, and the overlay `render --format svg --built` draws), because `report` is
 above `studio` in the layers. It does not depend on `report`; `cli` hands it the functions.
+
+### The page
+
+`src/studio/ui/` is plain ES modules, one stylesheet and `index.html`: no framework, no build step,
+no dependency, no inline script. Each file is named in `src/studio/assets.rs`, and `node --test
+src/studio/ui/test/` runs the tests of the pure modules (`geom.js`, including the pinch, the level
+choice, the label fit, the sheet snaps and the id of a label, `directive.js`, `history.js` and the
+diff of `review.js`). The colours are the CSS custom properties of the SVG drawing, with a
+dark override.
+
+- **Canvas first.** The map fills the window. A floating toolbar at the top centre has the tools
+  (Select `V`, Pan `H` or hold Space, Node `N`, Boundary `B`, Arrow `A`), zoom, fit, undo, redo,
+  the finding counts when there are any, and a menu. The menu has the search, the toggles `Test
+  edges`, `Planned edges`, `Meters` and `All edges`, and the panes: the outline on the left (`Outline`:
+  the boundary tree with a dot per node for its worst finding; `Issues`: findings grouped by kind, a
+  click selects the element and flies to it; `Changes` in review mode, which opens by itself), the
+  source at the bottom (resizable), and the inspector. The inspector is a small floating panel
+  beside the selection; a pin docks it as a column. Fit uses the whole canvas; the drawing moves down clear of the toolbar only when there is slack.
+- **Tools.** Double-click empty canvas, or click with the Node tool, adds a node there, inside the
+  boundary under the pointer, with an inline editor: typing the label derives the id (kebab-case,
+  made unique), Enter commits, Esc takes the node back. The Boundary tool drags a rectangle; the
+  nodes inside become its members (`add_boundary` and the `move_node`s are one request) and its
+  label is edited inline. The Arrow tool, or the handle on a node's edge, rubber-bands to a target
+  that snaps (within 32 px) and glows; releasing adds the edge. Dragging a node onto another
+  boundary moves it (`move_node`), the boundary glows while dragging, and a drop in its own boundary
+  snaps back, since the layout is automatic. Shift-click or a rubber band with the Select tool
+  selects several, and Delete removes them in one request. Every change applies at once (the source
+  pane applies its text when typing pauses), says what it did in a toast with Undo, and the only
+  modal is the confirmation of a delete.
+- **Semantic zoom.** The map draws `atlas`, whose geometry is the same at every level, in one group
+  that is panned and zoomed. Level L is the deepest level whose depth-L boundaries have a median
+  width of about 300 px on screen, and a level opens only after every shallower one has. A level is
+  entered above 345 px and left under 255 px (15 % of hysteresis), and changing level crossfades
+  over 180 ms. Boundaries of depth up to L are frames, those of depth L + 1 are tiles with their node
+  and finding counts and their worst meter, and the arrows are those of the level.
+- **Labels.** The name of a box is never hidden: its label, else the part before the colon, else its id,
+  at 11 px or more on screen, else the id cut with an ellipsis inside the box, else the id just
+  outside the box. Secondary lines (counts, meters) are hidden under 9 px. A node card shows its name.
+  From 360 px of card width it shows the meters with names and values, and from 520 px it fetches
+  `/api/node/<id>` (kept for the version) and draws its files, interface symbols and packages in
+  columns of 11 px text that clips to the card, with `+N more` where they do not fit.
+- **Arrows.** Styled as the SVG drawing: solid, dashed for planned, dotted and muted for test, red
+  for undeclared, grey for stale, with the count near the target. A count that would overlap a title
+  or a stronger count is dropped (the tooltip has it). When more than 40 unmerged arrows are visible
+  they are drawn at 12 % opacity and only those of the hovered or selected element are at full
+  strength; `All edges` turns that off. The tooltip has the ends, kind, status, count and merged
+  members, and with a node card at street level the import sites (`file:line`) of the node data.
+- **Selection.** A click on a node, boundary or arrow selects it: the inspector shows it, the source
+  lines of its declaration (and its directives) are highlighted, everything outside its neighbourhood
+  is dimmed, and the URL hash records it (`#t=TOKEN&sel=node:cli`, `container:id`, `edge:a>b`). Esc
+  clears it. The map keeps its view and the selection across a refresh, and an element whose place
+  moved slides there.
+- **Editing.** Every edit is `POST /api/edit`, one at a time, each on the state the one before it
+  answered with. A stale base (409) refreshes the state and says "the contract changed; your edit was
+  not applied"; a refused op (422) shows its reason. Hovering a node or tile shows a handle on its right
+  edge: dragging it to another node or boundary adds an `implemented` edge (Alt: `planned`).
+  Delete or Backspace on a selected edge sends `delete_edge`; on a node it first lists the edges and
+  directives that go with it. A double click renames a label (`set_label`). The inspector edits a
+  node's label, id (`rename_id`), boundary (`move_node`), budget meters, `map`, `packages` and
+  `exports` (`set_directive`, values composed and parsed by `directive.js`), and an edge's kind.
+  The right-click menu has rename, rename id, connect, delete, add node here and add boundary here.
+  Undo and redo keep a stack of source texts and send `set_source`; a text that does not parse is
+  refused and its line is marked in the source pane.
+- **Source pane.** The text with line numbers, the lines of the selection highlighted, the parse
+  error of the last save or of the file marked with its message. A click on a line selects what is
+  declared there. Cmd/Ctrl+S sends `set_source`.
+- **Review mode.** A banner across the top has the agent's message, a note, Reject and Accept;
+  Accept is disabled, with the reason, when the contract file changed on disk. Added elements glow
+  green and changed ones amber (classified from `original_outline` against `outline`; a changed
+  directive marks its node); removed ones are chips in the banner and entries of the `Changes` tab,
+  which also lists the diff as the server words it. `review.focus` is selected and flown to on load.
+  After a decision the page is replaced by "Accepted" or "Rejected, you can close this tab".
+- **Keyboard.** `?` shows the map. `V H N B A` tools, `/` search, `+` and `-` zoom, `F` fit, `Esc`
+  back to Select then clear, `Delete` or `Backspace` delete, Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z (or
+  Ctrl+Y) redo, `[` the outline, `]` pins the inspector, the backtick the source. Pan with Space or
+  the Pan tool, or by scrolling; zoom with Ctrl+wheel or a pinch, about the pointer.
+- **Phone.** Under 700 px of width (`@media (max-width: 700px)`, `store.mobile`) the page is made for
+  a thumb. The viewport is `width=device-width, initial-scale=1, viewport-fit=cover`, the page is
+  `100dvh` and fixed, so it never scrolls, rubber-bands or zooms, and every bar keeps clear of
+  `env(safe-area-inset-*)`. The map sits between a solid top row (name, finding badges, a menu with
+  the search, the toggles, the tools, the source, undo and redo) and a solid bottom bar (Fit, Out,
+  In, Outline, Inspect, Undo); there are no side panes. The outline, the inspector and the source are
+  bottom sheets above the bar, one at a time, at most 85 % of the window tall, so the map stays
+  visible above; they rest at a peek (150 px), half or full height and are dragged by their grip,
+  where a release goes to the snap nearest to where the velocity was heading and below the peek
+  dismisses (`sheetSnaps`, `settleSheet`). Selecting an element opens the inspector at the peek, a
+  summary to pull up for the full form, and the view flies to it in the part of the map the sheet
+  leaves free. Touch targets are at least 44 px, fields 16 px (iOS does not zoom on focus), and the
+  inline editor of a label docks under the top row, clear of the keyboard. Nothing relies on hover:
+  `:hover` styles are inside `@media (hover: hover)`, a tap on an arrow shows its tooltip, a tap on
+  a node shows its connect handle (with a 24 px hit area), and Connect… is in the long-press menu.
+  Gestures are pointer events with every finger tracked by id (`gestures.js`), on an SVG with
+  `touch-action: none`: one finger pans, with a fling; two fingers pinch about their midpoint
+  (`pinchView`) and carry on as a pan when one lifts; a tap selects; a press of 500 ms selects and
+  opens the menu; two taps within 320 ms and 36 px rename what is under them or add a node on empty
+  space; a drag that starts on the selected node moves it, anywhere else it pans; with a tool in
+  hand (the top row menu), the tool's own drag is used. A tile opens when it is nearly the whole
+  width of the screen, not at 300 px. While a finger moves only the transform of the world group
+  is set, once per animation frame; the text sizes, the level and the declutter follow 120 ms after
+  the view stops changing, so no DOM is rebuilt during a gesture.
 
 ## Module map
 

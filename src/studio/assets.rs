@@ -21,10 +21,115 @@ pub const INDEX: Asset = Asset {
 const FILES: &[(&str, Asset)] = &[
     ("index.html", INDEX),
     (
-        "app.js",
+        "main.js",
         Asset {
             content_type: JS,
-            body: include_str!("ui/app.js"),
+            body: include_str!("ui/main.js"),
+        },
+    ),
+    (
+        "api.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/api.js"),
+        },
+    ),
+    (
+        "geom.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/geom.js"),
+        },
+    ),
+    (
+        "directive.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/directive.js"),
+        },
+    ),
+    (
+        "gestures.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/gestures.js"),
+        },
+    ),
+    (
+        "mobile.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/mobile.js"),
+        },
+    ),
+    (
+        "history.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/history.js"),
+        },
+    ),
+    (
+        "review.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/review.js"),
+        },
+    ),
+    (
+        "canvas.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/canvas.js"),
+        },
+    ),
+    (
+        "items.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/items.js"),
+        },
+    ),
+    (
+        "edges.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/edges.js"),
+        },
+    ),
+    (
+        "inspector.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/inspector.js"),
+        },
+    ),
+    (
+        "navigator.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/navigator.js"),
+        },
+    ),
+    (
+        "source.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/source.js"),
+        },
+    ),
+    (
+        "widgets.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/widgets.js"),
+        },
+    ),
+    (
+        "tools.js",
+        Asset {
+            content_type: JS,
+            body: include_str!("ui/tools.js"),
         },
     ),
     (
@@ -51,10 +156,10 @@ mod tests {
 
     #[test]
     fn listed_files_are_found_with_their_type_and_others_are_not() {
-        assert_eq!(find("app.js").unwrap().content_type, JS);
+        assert_eq!(find("main.js").unwrap().content_type, JS);
         assert_eq!(find("app.css").unwrap().content_type, CSS);
         assert!(find("../mod.rs").is_none());
         assert!(find("").is_none());
-        assert!(INDEX.body.contains("app.js"));
+        assert!(INDEX.body.contains("main.js"));
     }
 }
