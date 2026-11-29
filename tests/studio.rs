@@ -79,13 +79,16 @@ mod support {
                 .unwrap_or_else(|| panic!("no URL in {line:?}"));
             let (port, token) = url.split_once("/#t=").unwrap();
             let (port, token) = (port.parse().unwrap(), token.to_owned());
-            Self {
+            let studio = Self {
                 child,
                 port,
                 token,
                 _stderr: stderr,
                 dir,
-            }
+            };
+            // why: the first scan runs while the server already answers; most tests want its state.
+            studio.get("/api/version");
+            studio
         }
 
         pub fn contract(&self) -> String {
@@ -136,9 +139,17 @@ mod support {
             }
         }
 
+        /// A GET with the token; a `202` is the studio still building its first state, so it asks again.
         pub fn get(&self, path: &str) -> Reply {
             let host = format!("127.0.0.1:{}", self.port);
-            self.raw("GET", path, Some(&host), Some(&self.token), None, b"")
+            let started = Instant::now();
+            loop {
+                let reply = self.raw("GET", path, Some(&host), Some(&self.token), None, b"");
+                if reply.status != 202 || started.elapsed() > Duration::from_secs(60) {
+                    return reply;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
 
         pub fn post(&self, path: &str, body: &Value) -> Reply {
@@ -500,6 +511,44 @@ fn a_code_edit_changes_the_version_within_five_seconds() {
         assert!(started.elapsed().as_secs() < 5, "version never moved");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+#[test]
+fn a_review_lists_what_the_file_on_disk_lints_and_what_the_proposal_would() {
+    let without = CONTRACT.replace("  ui --> api\n", "");
+    let dir = repo();
+    std::fs::write(dir.path().join("architecture.mmd"), &without).unwrap();
+    let (_keep, file) = proposal_file(CONTRACT);
+    let studio = Studio::start(dir, &["--propose", file.as_str()]);
+    let review = studio.state()["review"].clone();
+    let baseline = review["baseline"].as_array().unwrap();
+    assert_eq!(baseline.len(), 1, "{baseline:?}");
+    assert_eq!(baseline[0]["kind"], "undeclared-edge");
+    assert!(baseline[0]["severity"].is_string());
+    let key = baseline[0]["key"].as_str().unwrap().to_owned();
+    assert_ne!(key, "");
+    assert_eq!(review["proposed"], json!([]));
+    // the file changes underneath: the baseline follows it
+    studio.write_contract(CONTRACT);
+    let started = std::time::Instant::now();
+    let moved = loop {
+        let state = studio.state();
+        if state["review"]["baseline"] == json!([]) {
+            break state;
+        }
+        assert!(started.elapsed().as_secs() < 10, "baseline never moved");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert_eq!(moved["review"]["conflict"], true);
+}
+
+#[test]
+fn a_review_of_a_new_contract_has_no_baseline() {
+    let dir = repo();
+    std::fs::remove_file(dir.path().join("architecture.mmd")).unwrap();
+    let (_keep, file) = proposal_file(CONTRACT);
+    let studio = Studio::start(dir, &["--propose", file.as_str()]);
+    assert_eq!(studio.state()["review"]["baseline"], json!(null));
 }
 
 #[test]

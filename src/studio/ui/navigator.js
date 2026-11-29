@@ -1,11 +1,11 @@
 // The navigator: the outline tree, the issues with their fixes and, in review mode, the changes.
 
 import { applyEdit, bus, select, selKey, store, toast } from "./api.js";
-import { groupIssues } from "./fixes.js";
+import { groupIssues, healthSummary } from "./fixes.js";
 import { icon } from "./icons.js";
 import { h } from "./items.js";
 import { locateViolation, plural } from "./geom.js";
-import { containerKey, describeChange, nodeKey } from "./review.js";
+import { containerKey, nodeKey, renderChanges } from "./review.js";
 
 let tab = "outline";
 
@@ -100,35 +100,17 @@ function issues() {
   return h("div", { className: "issues" }, ...out);
 }
 
-function changes() {
-  const review = store.state.review;
-  const diff = store.diff;
-  if (!review) return h("p", { className: "empty", textContent: "No review in progress." });
-  const rows = [];
-  for (const key of diff.added) rows.push(["added", key]);
-  for (const key of diff.changed) rows.push(["changed", key]);
-  const out = rows.map(([kind, key]) => {
-    const [type, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-    const button = h("button", { type: "button", className: `change ${kind}` }, h("span", { className: "change-kind", textContent: kind }), h("span", { className: "change-what", textContent: `${type === "container" ? "boundary" : type} ${id.replace(">", " → ")}` }));
-    button.addEventListener("click", () => select(type === "edge" ? { kind: "edge", from: id.split(">")[0], to: id.split(">")[1] } : { kind: type, id }, { fly: true }));
-    return button;
-  });
-  for (const gone of diff.removed) out.push(h("div", { className: "change removed" }, h("span", { className: "change-kind", textContent: "removed" }), h("span", { className: "change-what", textContent: `${gone.type === "container" ? "boundary" : gone.type} ${gone.text}` })));
-  const extra = review.changes.map(describeChange);
-  return h("div", { className: "changes" }, ...out, extra.length ? h("h4", { className: "group-head", textContent: "As the diff reports it" }) : "", ...extra.map((t) => h("code", { className: "change-raw", textContent: t })));
-}
-
 export function renderNavigator() {
   const reviewing = Boolean(store.state.review);
   document.getElementById("tab-changes").hidden = !reviewing;
   if (!reviewing && tab === "changes") tab = "outline";
-  const count = store.state.lint.violations.length;
+  const { count, level } = healthSummary(store.state);
   const label = document.getElementById("tab-issues");
-  label.replaceChildren("Issues", count ? h("span", { className: `tab-count ${store.state.lint.summary?.errors ? "bad" : "warn"}`, textContent: String(count) }) : "");
+  label.replaceChildren("Issues", count ? h("span", { className: `tab-count ${level}`, textContent: String(count) }) : "");
   for (const t of ["outline", "issues", "changes"]) document.getElementById(`tab-${t}`).setAttribute("aria-selected", String(t === tab));
   const body = document.getElementById("nav-body");
   const top = body.scrollTop;
-  body.replaceChildren(tab === "outline" ? outline() : tab === "issues" ? issues() : changes());
+  body.replaceChildren(tab === "outline" ? outline() : tab === "issues" ? issues() : renderChanges());
   body.scrollTop = top;
   bus.emit("tab", tab);
 }

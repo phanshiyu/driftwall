@@ -3,7 +3,7 @@
 import { allSelected, applyEdit, bus, declaredEdge, nodeInfo, select, store } from "./api.js";
 import { composeBudget, composeList, directiveOp, directiveValue, METERS, parseBudget, parseList } from "./directive.js";
 import { edgeMembers } from "./edges.js";
-import { groupIssues } from "./fixes.js";
+import { groupIssues, layerChains } from "./fixes.js";
 import { locateViolation, plural } from "./geom.js";
 import { icon } from "./icons.js";
 import { h } from "./items.js";
@@ -104,7 +104,9 @@ function header(kind, id, decl, sel) {
 function findings(mine) {
   if (!mine.length) return "";
   const issues = groupIssues(mine, store.state.outline);
-  return section("Problems", issues.map(issueCard), { count: issues.length });
+  const errors = mine.some((v) => v.severity === "error");
+  const warnings = mine.some((v) => v.severity !== "error");
+  return section(errors && warnings ? "Issues" : errors ? "Problems" : "Warnings", issues.map(issueCard), { count: issues.length });
 }
 
 function uses(id) {
@@ -174,17 +176,19 @@ function rules(id, kind, sel) {
   const orders = store.state.brief.rules?.order ?? [];
   const chain = [];
   for (let at = sel.kind === "node" ? store.model.nodes.get(id)?.parent : id; at; at = store.model.containers.get(at)?.parent ?? null) chain.push(at);
-  for (const layers of orders) {
+  for (const { layers, open } of layerChains(orders, store.state.brief.rules?.open_order)) {
     const mine = layers.find((l) => chain.includes(l));
     if (!mine) continue;
-    parts.push(h("div", { className: "rule" }, h("span", { className: "rule-name", textContent: "Layers" }), h("ol", { className: "layers" }, ...layers.map((l) => h("li", { className: l === mine ? "here" : "", textContent: l })))));
+    parts.push(h("div", { className: "rule" }, h("span", { className: "rule-name" }, "Layers", open ? h("small", { textContent: "open" }) : ""),
+      h("ol", { className: "layers" }, ...layers.map((l) => h("li", { className: l === mine ? "here" : "", textContent: l }))),
+      h("span", { className: "rule-note", textContent: open ? "Open: a layer may use any layer below it without an arrow." : "Each use between layers needs an arrow, and none may point up." })));
   }
   for (const [name, label] of [["map", "Map"], ["packages", "Packages"], ["exports", "Exports"]]) {
     if (kind !== "node") break;
     const value = directiveValue(outline, name, id);
     const list = parseList(value ?? "");
     const edit = h("button", { type: "button", className: "text-btn", textContent: value === null ? "Add" : "Edit" });
-    const line = h("div", { className: "rule" }, h("span", { className: "rule-name", textContent: label }), list.length ? chips(list) : h("span", { className: "muted small", textContent: value === null ? "not set" : "none" }), edit);
+    const line = h("div", { className: "rule flat" }, h("span", { className: "rule-name", textContent: label }), list.length ? chips(list) : h("span", { className: "muted small", textContent: value === null ? "not set" : "none" }), edit);
     edit.addEventListener("click", () => {
       const input = h("input", { type: "text", value: list.join(", "), spellcheck: false, "aria-label": `${label}, comma separated`, className: "wide" });
       let done = false;

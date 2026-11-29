@@ -40,6 +40,14 @@ enum Problem {
     Scan(String),
 }
 
+/// The findings of the contract on disk, kept while a review is under way.
+#[derive(Debug)]
+struct Baseline {
+    /// Hash of the text the findings are from; `None` when there was no file.
+    of: Option<u64>,
+    findings: Option<Value>,
+}
+
 #[derive(Debug)]
 struct Cached {
     version: String,
@@ -89,6 +97,7 @@ pub struct Session {
     good: Option<Computed>,
     problem: Option<Problem>,
     cache: Option<Cached>,
+    baseline: Option<Baseline>,
     nodes: BTreeMap<String, Option<Value>>,
     stamp: Stamp,
 }
@@ -119,11 +128,13 @@ impl Session {
             good: None,
             problem: None,
             cache: None,
+            baseline: None,
             nodes: BTreeMap::new(),
             stamp,
         };
         let text = session.text()?;
         session.refresh(&text);
+        session.refresh_baseline()?;
         match (&session.good, &session.problem) {
             (Some(_), _) => Ok(session),
             (None, Some(Problem::Parse { line, message })) => {
@@ -268,12 +279,32 @@ impl Session {
             return Ok(cached.state.clone());
         }
         self.refresh(&text);
+        self.refresh_baseline()?;
         let state = self.build(&text, &version)?;
         self.cache = Some(Cached {
             version,
             state: state.clone(),
         });
         Ok(state)
+    }
+
+    /// Lints the contract on disk again when its text is not the one the baseline is from.
+    fn refresh_baseline(&mut self) -> Result<(), String> {
+        if self.review.is_none() {
+            return Ok(());
+        }
+        let on_disk = self.on_disk()?;
+        let of = on_disk.as_deref().map(|text| fnv(&[text.as_bytes()]));
+        if self.baseline.as_ref().is_some_and(|known| known.of == of) {
+            return Ok(());
+        }
+        let findings = on_disk.and_then(|text| {
+            lint::observe_source(&self.root, &self.options, &text)
+                .ok()
+                .map(|observation| findings(&observation))
+        });
+        self.baseline = Some(Baseline { of, findings });
+        Ok(())
     }
 
     fn build(&self, text: &str, version: &str) -> Result<Value, String> {
@@ -289,7 +320,20 @@ impl Session {
             None => (Value::Null, Value::Null),
         };
         let review = match &self.review {
-            Some(review) => review.json(self.on_disk()?.as_deref(), self.renderers.diff)?,
+            Some(review) => {
+                let mut value = review.json(self.on_disk()?.as_deref(), self.renderers.diff)?;
+                if let Value::Object(fields) = &mut value {
+                    fields.insert(
+                        "baseline".to_owned(),
+                        self.baseline
+                            .as_ref()
+                            .and_then(|known| known.findings.clone())
+                            .unwrap_or(Value::Null),
+                    );
+                    fields.insert("proposed".to_owned(), findings(&good.observation));
+                }
+                value
+            }
             None => Value::Null,
         };
         Ok(json!({
@@ -377,6 +421,34 @@ impl Session {
             .map_err(|error| format!("cannot write the contract: {error}"))?;
         Ok(Decided::Line(line))
     }
+}
+
+/// One entry per finding key: `{key, kind, severity, message, count}`. A finding no baseline can
+/// hold has no key, so its kind and message stand in. An error outranks a warning of the same key.
+fn findings(observation: &Observation) -> Value {
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for violation in &observation.report.violations {
+        let kind = serde_json::to_value(violation.kind).unwrap_or(Value::Null);
+        let severity = serde_json::to_value(violation.severity).unwrap_or(Value::Null);
+        let key = if violation.key.is_empty() {
+            format!(
+                "{}: {}",
+                kind.as_str().unwrap_or_default(),
+                violation.message
+            )
+        } else {
+            violation.key.clone()
+        };
+        let entry = by_key.entry(key.clone()).or_insert_with(|| {
+            json!({ "key": key, "kind": kind, "severity": severity, "message": violation.message, "count": 0 })
+        });
+        let count = entry["count"].as_u64().unwrap_or(0) + 1;
+        entry["count"] = json!(count);
+        if severity == json!("error") {
+            entry["severity"] = severity;
+        }
+    }
+    Value::Array(by_key.into_values().collect())
 }
 
 /// `error` and everything under it, as one line.

@@ -14,7 +14,7 @@ const SHEETS = { nav: "nav", inspector: "inspector", source: "source-pane" };
 const HINTS = { node: "Tap where the node goes", boundary: "Drag a rectangle round the nodes", arrow: "Drag from a box to another", hand: "Drag to pan" };
 let current = null;
 
-// why: in review the Accept bar sits on top of the tab bar, and sheets and the map end above both.
+// why: in review the Accept bar replaces the tab bar, and sheets and the map end above it.
 const barHeight = () => $("bottombar").offsetHeight + (document.body.classList.contains("reviewing") ? ($("review").querySelector(".rv-actions")?.offsetHeight ?? 0) : 0);
 const snaps = () => sheetSnaps(window.innerHeight, barHeight());
 
@@ -198,10 +198,6 @@ export function initMobile() {
   new ResizeObserver(measure).observe($("review"));
   bus.on("palette", paintBar);
   bus.on("tab", paintBar);
-  bus.on("open-changes", () => {
-    showTab("changes");
-    if (store.mobile) openSheet("nav", "half");
-  });
   bus.on("close-source", () => closeSheet());
   measure();
 }

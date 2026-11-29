@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { budgetOf, edgeOf, fixesFor, groupIssues, healthSummary, subjectOf } from "../fixes.js";
+import { budgetOf, edgeOf, fixesFor, groupIssues, healthSummary, layerChains, subjectOf } from "../fixes.js";
 import { contractItems, fuzzy, rankItems } from "../palette.js";
-import { lintAfter, summarizeReview } from "../review.js";
+import { impactLine, lintAfter, lintImpact, summarizeReview } from "../review.js";
 
 const outline = {
   nodes: [], boundaries: [], edges: [],
@@ -12,6 +12,25 @@ const outline = {
   ],
 };
 const v = (kind, key, extra = {}) => ({ kind, severity: "warning", at: null, message: "", hint: null, key: `${kind} ${key}`, ...extra });
+
+const finding = (key, severity, count = 1) => ({ key, kind: "stale-edge", severity, message: key, count });
+
+test("the lint impact matches findings by key and counts sites like the pill", () => {
+  const review = {
+    baseline: [finding("a", "error", 2), finding("b", "warning"), finding("c", "warning")],
+    proposed: [finding("c", "warning"), finding("d", "error")],
+  };
+  const impact = lintImpact(review);
+  assert.deepEqual(impact.clears.map((f) => f.key), ["a", "b"]);
+  assert.deepEqual(impact.adds.map((f) => f.key), ["d"]);
+  assert.deepEqual(impactLine(impact), { clears: "clears 2 problems", adds: "adds 1", addsAny: true, extra: "warnings −1 +0" });
+  assert.equal(lintImpact({ baseline: null, proposed: [] }), null);
+});
+
+test("with no problem changing, the warnings carry the line", () => {
+  const impact = lintImpact({ baseline: [finding("w", "warning")], proposed: [] });
+  assert.deepEqual(impactLine(impact), { clears: "clears 1 warning", adds: "adds 0", addsAny: false, extra: "" });
+});
 
 test("an undeclared arrow can be allowed, or kept as debt without changing anything", () => {
   const fixes = fixesFor(v("undeclared-edge", "app --> store", { severity: "error" }), outline);
@@ -82,14 +101,19 @@ test("issues merge the sites of one key, errors first", () => {
   assert.ok(list[0].fixes.length && list[1].fixes.length);
 });
 
-test("the health pill says clean, warnings or problems, and parse errors beat both", () => {
+test("the health pill leads with problems, trails warnings, and parse errors beat both", () => {
   const s = (errors, warnings, extra = {}) => ({ lint: { summary: { errors, warnings } }, ...extra });
-  assert.deepEqual(healthSummary(s(0, 0)), { level: "ok", label: "Clean" });
-  assert.deepEqual(healthSummary(s(0, 1)), { level: "warn", label: "1 warning" });
-  assert.deepEqual(healthSummary(s(0, 2)), { level: "warn", label: "2 warnings" });
-  assert.deepEqual(healthSummary(s(3, 2)), { level: "bad", label: "3 problems" });
-  assert.deepEqual(healthSummary(s(1, 0)), { level: "bad", label: "1 problem" });
+  assert.deepEqual(healthSummary(s(0, 0)), { level: "ok", label: "Clean", sub: "", count: 0 });
+  assert.deepEqual(healthSummary(s(0, 1)), { level: "warn", label: "1 warning", sub: "", count: 1 });
+  assert.deepEqual(healthSummary(s(0, 2)), { level: "warn", label: "2 warnings", sub: "", count: 2 });
+  assert.deepEqual(healthSummary(s(3, 2)), { level: "bad", label: "3 problems", sub: "2 warnings", count: 3 });
+  assert.deepEqual(healthSummary(s(1, 3)), { level: "bad", label: "1 problem", sub: "3 warnings", count: 1 });
   assert.equal(healthSummary(s(0, 0, { parse_error: { line: 3, message: "x" } })).label, "Parse error");
+});
+
+test("a plain and an open chain with the same layers stay apart, and a repeated one shows once", () => {
+  const chains = layerChains([["a", "b"], ["a", "b"], ["c", "d"], ["c", "d"]], [["c", "d"]]);
+  assert.deepEqual(chains, [{ layers: ["a", "b"], open: false }, { layers: ["c", "d"], open: true }, { layers: ["c", "d"], open: false }]);
 });
 
 const items = [

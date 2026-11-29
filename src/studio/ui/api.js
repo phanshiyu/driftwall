@@ -21,6 +21,7 @@ export const store = {
   finished: false,
   focused: false,
   arrows: "focus",
+  building: false,
 };
 
 const listeners = new Map();
@@ -66,9 +67,11 @@ function adopt(state) {
 export async function loadState() {
   const seen = epoch;
   const result = await call("state");
+  // why: the server answers 202 while its first scan runs; the page waits for it.
+  store.building = Boolean(result.ok && result.data?.building);
   // why: a state read that an edit overtook is older than the one the edit answered with.
-  if (result.ok && seen === epoch) adopt(result.data);
-  return result.ok;
+  if (result.ok && !store.building && seen === epoch) adopt(result.data);
+  return result.ok && !store.building;
 }
 
 /** Asks the server which version it has and reloads the state when it moved. */
@@ -76,7 +79,7 @@ export async function poll() {
   if (store.finished) return;
   const result = await call("version");
   if (result.status === 0) throw new Error("unreachable");
-  if (result.ok && result.data.version !== store.state?.version) {
+  if (result.ok && result.data.version && result.data.version !== store.state?.version) {
     const before = store.state?.source;
     // why: the version also moves with the scan, so only a change of the contract text is news.
     if ((await loadState()) && before !== undefined && before !== store.state.source) toast("Updated");

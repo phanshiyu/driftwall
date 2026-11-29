@@ -144,6 +144,12 @@ function buildMenu() {
       });
       tools.append(b);
     }
+    if (store.state?.review) {
+      parts.push(item("search", "Search", () => openPalette()), item("issues", "Issues", () => pane("nav", true, "issues")), item("outline", "Outline", () => pane("nav", true, "outline")));
+      const undoItem = item("undo", "Undo", undo);
+      undoItem.disabled = !store.history.canUndo;
+      parts.push(undoItem, h("div", { className: "pop-rule" }));
+    }
     parts.push(h("div", { className: "pop-title", textContent: "Tools" }), tools, h("div", { className: "pop-title", textContent: "Arrows" }), segmented(), h("div", { className: "pop-rule" }));
     parts.push(item(dark() ? "sun" : "moon", dark() ? "Light theme" : "Dark theme", toggleTheme));
     const redoItem = item("redo", "Redo", redo);
@@ -165,10 +171,10 @@ function renderChrome() {
   $("repo").textContent = state.contract_path;
   $("health").className = `health ${health.level}`;
   $("health-text").textContent = health.label;
-  $("health").setAttribute("aria-label", `${health.label}. Show issues`);
-  const count = state.lint.violations.length;
+  $("health-sub").textContent = health.sub ? `· ${health.sub}` : "";
+  $("health").setAttribute("aria-label", `${[health.label, health.sub].filter(Boolean).join(", ")}. Show issues`);
   $("m-issues").querySelector(".badge-count")?.remove();
-  if (count) $("m-issues").firstElementChild.append(h("span", { className: `badge-count ${health.level}`, textContent: String(count) }));
+  if (health.count) $("m-issues").firstElementChild.append(h("span", { className: `badge-count ${health.level}`, textContent: String(health.count) }));
   for (const id of ["undo", "m-undo"]) $(id).disabled = !store.history.canUndo;
   $("redo").disabled = !store.history.canRedo;
   renderProblemBanner();
@@ -390,10 +396,17 @@ async function boot() {
   initWidgets();
   setTool("select");
   store.sel = parseSel(new URLSearchParams(location.hash.slice(1)).get("sel") ?? "");
-  const ok = await loadState().catch((error) => {
-    console.error(error);
-    return false;
-  });
+  const load = () =>
+    loadState().catch((error) => {
+      console.error(error);
+      return false;
+    });
+  let ok = await load();
+  if (store.building) $("skeleton").dataset.note = "Scanning the repository";
+  while (store.building) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    ok = await load();
+  }
   if (!ok) {
     ready();
     if ((await call("version")).status === 0) return showDown(true);

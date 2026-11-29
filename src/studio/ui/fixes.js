@@ -137,13 +137,37 @@ export function groupIssues(violations, outline) {
   return list.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
 }
 
-/** The health pill: `{ level: "ok" | "warn" | "bad", label }`. */
+/**
+ * The health pill and the badges: `{ level, label, sub, count }`. Problems lead and warnings
+ * trail quieter; with no problems the warnings stand alone in amber. `count` is what a badge
+ * shows, in the same colour as the pill.
+ */
 export function healthSummary(state) {
-  if (state.parse_error) return { level: "bad", label: "Parse error" };
-  if (state.scan_error) return { level: "bad", label: "Scan error" };
+  if (state.parse_error) return { level: "bad", label: "Parse error", sub: "", count: 1 };
+  if (state.scan_error) return { level: "bad", label: "Scan error", sub: "", count: 1 };
   const { errors = 0, warnings = 0 } = state.lint?.summary ?? {};
   const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
-  if (errors) return { level: "bad", label: n(errors, "problem") };
-  if (warnings) return { level: "warn", label: n(warnings, "warning") };
-  return { level: "ok", label: "Clean" };
+  if (errors) return { level: "bad", label: n(errors, "problem"), sub: warnings ? n(warnings, "warning") : "", count: errors };
+  if (warnings) return { level: "warn", label: n(warnings, "warning"), sub: "", count: warnings };
+  return { level: "ok", label: "Clean", sub: "", count: 0 };
+}
+
+/**
+ * The order chains that put `chain` members in layers, one entry per distinct chain and mode.
+ * `open` chains come from `rules.open_order`; the same list written both ways stays two entries.
+ */
+export function layerChains(order = [], openOrder = []) {
+  const left = new Map();
+  for (const chain of openOrder) left.set(chain.join(">"), (left.get(chain.join(">")) ?? 0) + 1);
+  const seen = new Set();
+  const out = [];
+  for (const layers of order) {
+    const key = layers.join(">");
+    const open = (left.get(key) ?? 0) > 0;
+    if (open) left.set(key, left.get(key) - 1);
+    if (seen.has(`${open}:${key}`)) continue;
+    seen.add(`${open}:${key}`);
+    out.push({ layers, open });
+  }
+  return out;
 }

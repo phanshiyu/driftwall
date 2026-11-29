@@ -3701,8 +3701,10 @@ The server is `src/studio/`; the module is `studio`, the page is `studio-ui`.
 ### Command
 
 It binds `127.0.0.1` only, port `--port` (0 by default, so the system picks one), and prints
-`studio: http://127.0.0.1:PORT/#t=TOKEN` to stderr before the first scan, so a request that comes
-early waits in the socket. The browser is opened with `open` (macOS), `xdg-open` (Linux) or
+`studio: http://127.0.0.1:PORT/#t=TOKEN` to stderr as its first line, then the contract path and how
+to stop (Ctrl-C; in review mode also the decision timeout), before the first scan. That scan runs on
+its own thread while the server already answers (see "Files" and "API"), so on a big repository the
+page opens at once and shows a loading skeleton. The browser is opened with `open` (macOS), `xdg-open` (Linux) or
 `cmd /c start ""` (Windows) unless `--no-open`; a failure to open is ignored. Without `--propose` it
 serves until it is stopped. Ctrl-C ends it by the default signal handling, so the shell sees 130,
 not 0. The contract must exist and parse at start. `--message`, `--focus` and `--timeout` need
@@ -3729,7 +3731,8 @@ It writes files, so a request must prove it is wanted.
 
 `GET /` is `index.html`. `GET /ui/<file>` is a file of an explicit list (`index.html`, `app.css` and the ES modules of
 "The page") with its content type; no path reaches any other file. Anything else is `404`. Neither
-needs the token, so the page can load before it has read the token from its fragment.
+needs the token, so the page can load before it has read the token from its fragment. Both answer
+while the first scan is still running.
 
 ### API
 
@@ -3744,6 +3747,10 @@ All answers are JSON except `/api/svg`.
 | `POST /api/edit` `{ "base", "ops": [EditOp] }` | the new state, after the ops of "Contract editing" were applied to the text and written. |
 | `GET /api/svg` | `image/svg+xml`: `drawing::svg` of the drawing in `/api/state`. |
 | `POST /api/review/accept` `{ "base", "note" }`, `POST /api/review/reject` `{ "note" }` | review mode, below. |
+
+While the first scan runs, a `GET` under `/api/` (after the token check) answers `202 { "building":
+true }` and the page keeps asking; a `POST` is `415`/`413` as usual and otherwise `503`. The host and
+token checks do not change.
 
 The **stamp** is the number of files a lint reads and the newest write time among them, with the
 size of the contract, recomputed every 2 s by one background thread with the walk a lint uses
@@ -3778,7 +3785,8 @@ not touched until the user accepts. A missing contract file is allowed and count
 contract. `lint`, `brief` and `drawing` are those of the proposal, scanned with `lint::observe_source`
 (the text comes from the studio, the findings still name the contract's own path).
 
-`state.review` is `{ message, focus, original_source, original_outline, changes, conflict }`:
+`state.review` is `{ message, focus, original_source, original_outline, changes, conflict, baseline,
+proposed }`:
 
 - `message` is `--message`, `focus` is `{ "node": id }` or `{ "from", "to" }` as `--focus` gave it,
   both `null` when not given.
@@ -3788,6 +3796,12 @@ contract. `lint`, `brief` and `drawing` are those of the proposal, scanned with 
   `{ "change": "added_edges", "from", "to", "kind" }`); an entry that is a string is
   `{ "change", "value" }`. A moved file is not part of it: that needs two scans.
 - `conflict` is `true` when the contract file differs from `original_source`.
+- `baseline` is the lint of the contract file as it is on disk, and `proposed` the lint of the
+  proposal as it stands: each a list with one entry per finding key, `{ key, kind, severity,
+  message, count }` (`count` is the number of sites; a finding without a baseline key stands as its
+  kind and message). `baseline` is computed once at start and again when the text on disk changes, and
+  is `null` when there is no contract file. The page matches the two by `key`: what only `baseline`
+  has is cleared, what only `proposed` has is added.
 
 `POST /api/review/accept { base, note }` is `409` (with the state) when `conflict` is `true` or
 `base` is not the current proposal, and writes nothing. Otherwise it writes the proposal to the
@@ -3873,11 +3887,15 @@ dark override.
 - **Source pane.** The text with line numbers, the lines of the selection highlighted, the parse
   error of the last save or of the file marked with its message. A click on a line selects what is
   declared there. Cmd/Ctrl+S sends `set_source`.
-- **Review mode.** A banner across the top has the agent's message, a note, Reject and Accept;
+- **Review mode.** A banner across the top has the agent's message, the counts of the change, the
+  lint impact ("clears 2 problems · adds 0", by key, in sites like the health pill) and, in the
+  `Changes` tab, which findings are cleared and which added, a note, Reject and Accept;
   Accept is disabled, with the reason, when the contract file changed on disk. Added elements glow
   green and changed ones amber (classified from `original_outline` against `outline`; a changed
   directive marks its node); removed ones are chips in the banner and entries of the `Changes` tab,
-  which also lists the diff as the server words it. `review.focus` is selected and flown to on load.
+  which also lists the diff as the server words it. On the phone the tab bar is hidden and the
+  Accept and Reject bar is the bottom bar; the banner expands to the change list, and a tap on a
+  change flies to it. `review.focus` is selected and flown to on load.
   After a decision the page is replaced by "Accepted" or "Rejected, you can close this tab".
 - **Keyboard.** `?` shows the map. `V H N B A` tools, `/` search, `+` and `-` zoom, `F` fit, `Esc`
   back to Select then clear, `Delete` or `Backspace` delete, Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z (or
@@ -3886,9 +3904,9 @@ dark override.
 - **Phone.** Under 700 px of width (`@media (max-width: 700px)`, `store.mobile`) the page is made for
   a thumb. The viewport is `width=device-width, initial-scale=1, viewport-fit=cover`, the page is
   `100dvh` and fixed, so it never scrolls, rubber-bands or zooms, and every bar keeps clear of
-  `env(safe-area-inset-*)`. The map sits between a solid top row (name, finding badges, a menu with
-  the search, the toggles, the tools, the source, undo and redo) and a solid bottom bar (Fit, Out,
-  In, Outline, Inspect, Undo); there are no side panes. The outline, the inspector and the source are
+  `env(safe-area-inset-*)`. The map sits between a solid top row (name, the health pill, a menu with
+  the search, the toggles, the tools, the source, undo and redo) and a solid bottom bar (Map, Search,
+  Issues, Outline, Undo, the Issues badge in the colour and count of the pill); there are no side panes. The outline, the inspector and the source are
   bottom sheets above the bar, one at a time, at most 85 % of the window tall, so the map stays
   visible above; they rest at a peek (150 px), half or full height and are dragged by their grip,
   where a release goes to the snap nearest to where the velocity was heading and below the peek

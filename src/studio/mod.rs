@@ -131,20 +131,36 @@ pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioE
     let port = server.port();
     // why: the first scan takes seconds; the URL is out first, and early requests wait in the socket.
     let url = format!("http://127.0.0.1:{port}/#t={token}");
-    (options.announce)(&format!("studio: {url}\n"));
+    (options.announce)(&banner(options, &url));
     if options.open_browser {
         launch::open(&url);
     }
     let stamp = stamp::Stamp::start(options.root.clone(), options.contract.clone());
-    let mut session = Session::open(
-        options.root.clone(),
-        options.contract.clone(),
-        *renderers,
-        review,
-        stamp,
+    let (root, contract, renderers) = (options.root.clone(), options.contract.clone(), *renderers);
+    let (sender, ready) = std::sync::mpsc::channel();
+    // why: the first scan can take half a minute on a big repo; the page and its files answer meanwhile.
+    std::thread::spawn(move || {
+        sender
+            .send(Session::open(root, contract, renderers, review, stamp))
+            .unwrap_or_default();
+    });
+    http::serve(&server, port, &token, &ready, deadline)
+}
+
+/// What the user reads at start: the URL first, the line scripts look for, then the details.
+fn banner(options: &Options, url: &str) -> String {
+    let stop = if options.proposal.is_some() {
+        format!(
+            "accept or reject in the browser, or Ctrl-C; no decision in {} s counts as a timeout",
+            options.timeout_secs
+        )
+    } else {
+        "Ctrl-C".to_owned()
+    };
+    format!(
+        "studio: {url}\n  contract  {}\n  stop      {stop}\n  The page opens while the first scan runs.\n",
+        options.contract.display()
     )
-    .map_err(StudioError::Scan)?;
-    http::serve(&server, port, &token, &mut session, deadline)
 }
 
 fn start_review(

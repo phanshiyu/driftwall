@@ -1,5 +1,6 @@
 //! The HTTP layer: who may ask, what may be asked, and the routes.
 
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -57,26 +58,37 @@ impl Reply {
 struct Context<'a> {
     port: u16,
     token: &'a str,
-    session: &'a mut Session,
+    session: Option<Session>,
 }
 
-/// Serves requests until a review is decided or `deadline` passes.
+/// Serves requests until a review is decided or `deadline` passes. The files answer at once; the
+/// API says it is building until the first session arrives on `ready`.
 ///
 /// # Errors
-/// The listener fails.
+/// The listener fails, or the first scan does.
 pub fn serve(
     server: &Server,
     port: u16,
     token: &str,
-    session: &mut Session,
+    ready: &Receiver<Result<Session, String>>,
     deadline: Option<Instant>,
 ) -> Result<Finished, StudioError> {
     let mut context = Context {
         port,
         token,
-        session,
+        session: None,
     };
     loop {
+        if context.session.is_none() {
+            match ready.try_recv() {
+                Ok(Ok(session)) => context.session = Some(session),
+                Ok(Err(message)) => return Err(StudioError::Scan(message)),
+                Err(TryRecvError::Disconnected) => {
+                    return Err(StudioError::Scan("the first scan stopped".to_owned()));
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Ok(Finished {
                 stdout: format!("{}\n", review::timeout_line()),
@@ -142,7 +154,15 @@ fn api_route(request: &Request, context: &mut Context, name: &str) -> Reply {
     if !matches(given.as_bytes(), context.token.as_bytes()) {
         return Reply::error(401, "missing or wrong token");
     }
-    let session = &mut *context.session;
+    let Some(session) = context.session.as_mut() else {
+        if request.method == "GET" {
+            return Reply::json(202, &json!({ "building": true }));
+        }
+        return match post_body(request) {
+            Ok(_) => Reply::error(503, "the studio is still starting"),
+            Err(refusal) => refusal,
+        };
+    };
     match (request.method.as_str(), name) {
         ("GET", "version") => api::version(session),
         ("GET", "state") => api::state(session),

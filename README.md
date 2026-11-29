@@ -245,7 +245,8 @@ Every kind of finding, with its severity, is listed in
 and boundaries, then nodes, then a node's files, interface and packages), the lint findings, the
 source, and every edit written back as a minimal change to `architecture.mmd`. Drag from a node to
 another to add an edge, double click to rename, Cmd/Ctrl+Z to undo. It serves `127.0.0.1` only,
-behind a random token, and writes nothing but the contract.
+behind a random token, and writes nothing but the contract. It prints the URL, the contract path
+and how to stop on stderr, and the page opens while the first scan of a large repository runs.
 It works on a phone too: pinch and drag the map, tap a node for its summary, pull the sheet up for the
 full form. The server listens on `127.0.0.1` only, so a phone reaches it through a port forward.
 
