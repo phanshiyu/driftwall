@@ -57,9 +57,11 @@ export function drawEdge(edge, geo) {
   const hit = svg("path", { class: "hit", d: geo.d });
   const path = svg("path", { class: `edge t-${look.tone}`, d: geo.d });
   const pill = svg("g", { class: "count-pill", style: "display:none" }, svg("rect", { class: "count-box" }), svg("text", { class: "count-text" }));
-  g.append(hit, path, pill);
+  g.append(hit, path);
+  // why: the pill lives in its own layer over every arrow, so no later arrow is drawn across its number.
   const rec = {
     g,
+    pill,
     edge,
     look,
     geo,

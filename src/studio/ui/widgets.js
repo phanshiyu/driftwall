@@ -209,6 +209,8 @@ function initMinimap() {
   };
   bus.on("state", draw);
   bus.on("view", ({ view, box }) => {
+    // why: a narrow canvas (an open inspector, a small window) has no room for a picture of itself.
+    host.hidden = box.w < 900;
     if (!atlas) return;
     const r = visibleWorld(view, box);
     for (const [name, value] of Object.entries({ x: r.x, y: r.y, width: r.w, height: r.h })) port.setAttribute(name, value);

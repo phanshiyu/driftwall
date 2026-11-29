@@ -143,9 +143,74 @@ export function healthOf({ findings = 0, meters = [] }) {
 /** The worse of two health tones. */
 export const worse = (a, b) => (a === "bad" || b === "bad" ? "bad" : a === "warn" || b === "warn" ? "warn" : "ok");
 
-/** The miniature of a tile: its descendant nodes with the tone each is coloured by. */
-export function miniatures(nodes) {
-  return nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, tone: healthOf(n) }));
+/** The miniature of a tile: its descendant nodes with the tone each is coloured by and the title it shows. */
+export function miniatures(nodes, titleOf = (n) => n.id) {
+  return nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, tone: healthOf(n), title: titleOf(n) }));
+}
+
+export const CELL_BAR = 2;
+export const CELL_PAD = 6;
+
+/**
+ * The title inside a miniature cell of `w` x `h` screen px: 11 px if it fits whole, else 10 px,
+ * ellipsized when at least 3 characters survive; null when the cell is too small to carry it.
+ */
+export function cellTitle({ title, w, h, measure }) {
+  const room = w - CELL_BAR - CELL_PAD - 4;
+  for (const size of [11, 10]) {
+    if (h < size + 3 || room < 8) continue;
+    const cut = ellipsize(title, room, measure, size);
+    if (!cut.cut || (size === 10 && cut.chars >= 3)) return cut.chars ? { text: cut.text, size } : null;
+  }
+  return null;
+}
+
+/** The caption of a nested boundary inside a miniature, 10 px, when its top band of `band` px has room. */
+export function frameCaption({ title, w, band, measure }) {
+  if (band < 14 || w < 24) return null;
+  const cut = ellipsize(title, w - 10, measure, 10, true);
+  return cut.chars >= 3 || !cut.cut ? { text: cut.text, size: 10 } : null;
+}
+
+const LABEL_H = 18;
+const LABEL_GAP = 3;
+const LABEL_MAX = 150;
+const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Outside labels for items whose title does not fit inside them, in screen px. `items` are
+ * `{ id, rect, title, needs, solid }`: `needs` asks for a label, `solid` items block labels. The
+ * biggest items choose first. A label is a pill directly above its item, else below, else beside
+ * it, and is only placed where it overlaps no solid item, no placed label and stays inside
+ * `bounds`. Returns a map from id to `{ x, y, w, h, text, side }`.
+ */
+export function placeLabels({ items, bounds, measure, size = 11 }) {
+  const placed = new Map();
+  const solids = items.filter((i) => i.solid);
+  const asks = items.filter((i) => i.needs && i.title && touches(i.rect, bounds));
+  asks.sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h || a.id.localeCompare(b.id));
+  for (const item of asks) {
+    const cut = ellipsize(item.title, LABEL_MAX - 14, measure, size, true);
+    if (cut.cut && cut.chars < 3) continue;
+    const w = Math.ceil(measure(cut.text, size, true)) + 14;
+    const r = item.rect;
+    const cx = r.x + r.w / 2 - w / 2;
+    const across = Math.min(bounds.x + bounds.w - w - 4, Math.max(bounds.x + 4, cx));
+    const tries = [
+      ["above", across, r.y - LABEL_GAP - LABEL_H],
+      ["below", across, r.y + r.h + LABEL_GAP],
+      ["right", r.x + r.w + LABEL_GAP, r.y + r.h / 2 - LABEL_H / 2],
+      ["left", r.x - LABEL_GAP - w, r.y + r.h / 2 - LABEL_H / 2],
+    ];
+    for (const [side, x, y] of tries) {
+      const box = { x, y, w, h: LABEL_H };
+      const inside = x >= bounds.x && y >= bounds.y && x + w <= bounds.x + bounds.w && y + LABEL_H <= bounds.y + bounds.h;
+      if (!inside || solids.some((o) => o.id !== item.id && touches(box, o.rect)) || [...placed.values()].some((o) => touches(box, o))) continue;
+      placed.set(item.id, { ...box, text: cut.text, side });
+      break;
+    }
+  }
+  return placed;
 }
 
 /** The meter footer of a card: nothing under 120 px wide, bars under 240 px or 72 px tall, captioned bars above. */

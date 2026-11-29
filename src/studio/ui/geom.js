@@ -115,13 +115,42 @@ export function fitTransform(content, box, pad = 16, inset = {}, clearTop = 0) {
 }
 
 /**
+ * Fits the whole drawing into `area` (`{ x, y, w, h }`, the part of the canvas nothing covers),
+ * centred, with `pad` px around it and never larger than 100 %.
+ */
+export function fitView(content, area, pad = 24) {
+  const k = Math.max(MIN_K, Math.min(1, (area.w - 2 * pad) / content.w, (area.h - 2 * pad) / content.h));
+  return { k, x: area.x + (area.w - content.w * k) / 2, y: area.y + (area.h - content.h * k) / 2 };
+}
+
+/**
+ * The zoom range: from half the fit scale to where the smallest node fills 70 % of a viewport
+ * `boxW` px wide (at most 800 %), and always far enough in for the deepest level to open (`openPx`).
+ */
+export function zoomLimits({ fitK, boxW, nodes, containers, maxLevel, openPx }) {
+  const narrow = Math.min(...nodes.map((n) => n.w));
+  let max = Number.isFinite(narrow) ? (0.7 * boxW) / narrow : fitK * 8;
+  for (let depth = 1; depth <= maxLevel; depth += 1) {
+    const widths = containers.filter((c) => c.depth === depth).map((c) => c.w);
+    if (widths.length) max = Math.max(max, (openPx * 1.2) / median(widths));
+  }
+  const min = fitK * 0.5;
+  return { min, max: Math.max(min * 2, Math.min(8, max)) };
+}
+
+/** The factor of one wheel event that zooms: `exp(-deltaY * 0.0025)`, at most 25 % either way per event. */
+export function wheelFactor(deltaY, lines = false) {
+  return Math.min(1.25, Math.max(0.8, Math.exp(-deltaY * (lines ? 16 : 1) * 0.0025)));
+}
+
+/**
  * The view while two fingers move from (a0, b0) to (a1, b1): the world point under the first
  * midpoint ends up under the second, and the scale follows the distance between the fingers.
  */
-export function pinchView(start, a0, b0, a1, b1) {
+export function pinchView(start, a0, b0, a1, b1, limits = { min: MIN_K, max: MAX_K }) {
   const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1;
   const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
-  const k = Math.min(MAX_K, Math.max(MIN_K, (start.k * d1) / d0));
+  const k = Math.min(limits.max, Math.max(limits.min, (start.k * d1) / d0));
   const wx = ((a0.x + b0.x) / 2 - start.x) / start.k;
   const wy = ((a0.y + b0.y) / 2 - start.y) / start.k;
   return { k, x: (a1.x + b1.x) / 2 - wx * k, y: (a1.y + b1.y) / 2 - wy * k };
@@ -148,8 +177,8 @@ export function settleSheet(height, velocity, snaps) {
 }
 
 /** Zooms by `factor` keeping the screen point (px, py) still. */
-export function zoomAbout(view, factor, px, py) {
-  const k = Math.min(MAX_K, Math.max(MIN_K, view.k * factor));
+export function zoomAbout(view, factor, px, py, limits = { min: MIN_K, max: MAX_K }) {
+  const k = Math.min(limits.max, Math.max(limits.min, view.k * factor));
   return { k, x: px - ((px - view.x) / view.k) * k, y: py - ((py - view.y) / view.k) * k };
 }
 

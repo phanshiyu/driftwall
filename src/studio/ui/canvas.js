@@ -2,12 +2,12 @@
 
 import { allSelected, applyEdit, bus, nodeInfo, select, selectMany, store, undo } from "./api.js";
 import {
-  chooseLevel, deriveId, fitRect, fitTransform, LEVEL_PX, levelFor, MAX_K, rectOf, representative, visibleWorld, within, zoomAbout,
+  chooseLevel, deriveId, fitRect, fitView, LEVEL_PX, levelFor, rectOf, representative, visibleWorld, within, wheelFactor, zoomAbout, zoomLimits,
 } from "./geom.js";
 import { attachGestures } from "./gestures.js";
-import { drawFrame, drawNode, drawTile, svg } from "./items.js";
+import { drawFrame, drawNode, drawTile, measure, svg } from "./items.js";
 import { describeEdge, drawEdge, edgeMembers, edgeShown, markers, sizeMarkers } from "./edges.js";
-import { anchorShifts, arrowState, curveBetween, edgeKey as arrowKey } from "./layout.js";
+import { anchorShifts, arrowState, curveBetween, edgeKey as arrowKey, placeLabels } from "./layout.js";
 import { containerKey, edgeKey, nodeKey } from "./review.js";
 import { setTool } from "./tools.js";
 
@@ -36,6 +36,10 @@ let settleTimer = 0;
 let gestures = null;
 let lastTouch = 0;
 let tipTimer = 0;
+// why: while the person has not moved the view, a resize (a panel opening) fits the drawing again.
+let autoFit = false;
+let startedAt = 0;
+const FIT_PAD = 24;
 const fixed = (n) => Math.round(n * 100) / 100;
 
 export function currentView() {
@@ -82,6 +86,7 @@ function paintLayer() {
   const k = view.k;
   sizeMarkers(defs, k);
   for (const rec of layer.recs) rec.update(k);
+  paintLabels();
   placeHandle();
   clearTimeout(infoTimer);
   infoTimer = setTimeout(loadInfo, 120);
@@ -110,7 +115,10 @@ function buildLayer(lvl, animate) {
   const edgesLow = svg("g", { class: "edges" });
   const edgesHigh = svg("g", { class: "edges high" });
   const tops = svg("g", { class: "tops" });
-  g.append(bodies, edgesLow, edgesHigh, tops);
+  // why: focused and problem arrows with their count pills are drawn over the tile headers, or the headers would cut the pills.
+  const pills = svg("g", { class: "pills" });
+  const labels = svg("g", { class: "olabels" });
+  g.append(bodies, edgesLow, tops, edgesHigh, pills, labels);
   const recs = [];
   const add = (rec, id) => {
     rec.id = id;
@@ -136,8 +144,9 @@ function buildLayer(lvl, animate) {
     const rec = drawEdge(e, geometry(model, e, street, shifts.get(arrowKey(e))));
     recs.push(rec);
     edgesLow.append(rec.g);
+    pills.append(rec.pill);
   }
-  return { level: lvl, g, recs, edgesLow, edgesHigh };
+  return { level: lvl, g, recs, edgesLow, edgesHigh, labels, named: new Map() };
 }
 
 function geometry(model, e, street, shift) {
@@ -149,6 +158,27 @@ function geometry(model, e, street, shift) {
   }
   const len = e.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - e.points[i].x, p.y - e.points[i].y), 0);
   return { d: e.d, mid: e.label ?? e.points[e.points.length >> 1], len };
+}
+
+/** Outside labels for the items whose title does not fit inside them, placed in screen px (see `placeLabels`). */
+function paintLabels() {
+  const { k } = view;
+  const items = visibleItems().map((rec) => {
+    const r = itemRect(rec.id);
+    return { id: rec.id, title: rec.label.text, needs: rec.label.needs, solid: rec.g.dataset.kind !== "frame", rect: { x: view.x + r.x * k, y: view.y + r.y * k, w: r.w * k, h: r.h * k } };
+  });
+  const placed = placeLabels({ items, bounds: visibleRect(), measure });
+  layer.named.clear();
+  layer.labels.replaceChildren(
+    ...[...placed].map(([id, p]) => {
+      const box = svg("rect", { width: p.w, height: p.h, rx: p.h / 2 });
+      const label = svg("text", { x: p.w / 2, y: 12.6, "font-size": 11, "text-anchor": "middle" });
+      label.textContent = p.text;
+      const g = svg("g", { class: "olabel", "data-for": id, transform: `translate(${fixed((p.x - view.x) / k)} ${fixed((p.y - view.y) / k)}) scale(${1 / k})` }, box, label);
+      layer.named.set(id, g);
+      return g;
+    }),
+  );
 }
 
 function mount(next, fade) {
@@ -258,6 +288,7 @@ function paintSelection() {
       bothGroups(rec, "changed", Boolean(diff) && subtree(diff.changed));
     }
   }
+  for (const rec of layer.recs) if (!rec.edge) layer.named.get(rec.id)?.classList.toggle("dim", rec.g.classList.contains("dim"));
   declutterPills();
   for (const rec of layer.recs) if (rec.edge) rec.update(view.k);
 }
@@ -302,7 +333,8 @@ function animateTo(target, ms = 480) {
   animation = requestAnimationFrame(step);
 }
 
-function go(target, animate = true) {
+function go(target, animate = true, auto = false) {
+  autoFit = auto;
   if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) animateTo(target);
   else {
     cancelAnimationFrame(animation);
@@ -310,11 +342,35 @@ function go(target, animate = true) {
   }
 }
 
-export function fit(animate = true) {
+/** The part of the canvas nothing covers: below the top bar and toolbar, above the zoom control, the bottom bar and an open sheet. */
+function visibleRect() {
+  const { w, h } = box();
+  let top = insets().top;
+  let bottom = h - insets().bottom;
+  if (!store.mobile) {
+    const at = root.getBoundingClientRect();
+    const bar = root.querySelector("#toolbar")?.getBoundingClientRect();
+    const zoom = root.querySelector("#zoombar")?.getBoundingClientRect();
+    if (bar?.height) top = Math.max(top, bar.bottom - at.top + 8);
+    if (zoom?.height) bottom = Math.min(bottom, zoom.top - at.top - 8);
+  }
+  return { x: 0, y: top, w, h: Math.max(60, bottom - top) };
+}
+
+const fitOf = () => {
   const { atlas } = store.model;
-  const size = box();
-  const phone = store.mobile;
-  go(fitTransform({ w: atlas.width, h: atlas.height }, size, phone ? 12 : 28, insets(), phone ? 0 : 56), animate);
+  return fitView({ w: atlas.width, h: atlas.height }, visibleRect(), FIT_PAD);
+};
+
+/** The zoom range, widened to take in where the view already is. */
+function limits() {
+  const { atlas, maxLevel } = store.model;
+  const l = zoomLimits({ fitK: fitOf().k, boxW: box().w, nodes: atlas.nodes, containers: atlas.containers, maxLevel, openPx: levelPx() });
+  return { min: Math.min(l.min, view.k), max: Math.max(l.max, view.k) };
+}
+
+export function fit(animate = true) {
+  go(fitOf(), animate, true);
 }
 
 function flyToSelection(sel, animate = true) {
@@ -328,7 +384,7 @@ function flyToSelection(sel, animate = true) {
   const { top, bottom } = insets();
   // why: bars and sheets cover the edges of the canvas; the element is centred in what is left.
   const area = { w: box().w, h: Math.max(60, box().h - top - bottom) };
-  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(MAX_K, 560 / rect.w) : 1.6);
+  const target = fitRect(rect, area, store.mobile ? 36 : 90, sel.kind === "node" ? Math.min(limits().max, 560 / rect.w) : 1.6);
   target.y += top;
   const need = levelFor(model, sel.kind === "edge" ? sel.from : sel.id);
   if (need > 0 && chooseLevel([...model.containers.values()], target.k, model.maxLevel, 0, levelPx()) < need) {
@@ -560,6 +616,7 @@ function pickItem(target) {
 
 function startPan(e) {
   cancelAnimationFrame(animation);
+  autoFit = false;
   root.classList.add("panning");
   let last = { x: e.clientX, y: e.clientY };
   drag(e, {
@@ -688,14 +745,15 @@ function onHover(e) {
   }
 }
 
+/** Plain wheel and two-finger scroll pan; ctrl or cmd with the wheel, and a trackpad pinch, zoom about the pointer. */
 function onWheel(e) {
   e.preventDefault();
   cancelAnimationFrame(animation);
+  autoFit = false;
   const b = root.getBoundingClientRect();
-  if (e.ctrlKey || e.metaKey) {
-    const factor = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01));
-    applyView(zoomAbout(view, factor, e.clientX - b.left, e.clientY - b.top));
-  } else applyView({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
+  const lines = e.deltaMode === 1 ? 16 : 1;
+  if (e.ctrlKey || e.metaKey) applyView(zoomAbout(view, wheelFactor(e.deltaY, e.deltaMode === 1), e.clientX - b.left, e.clientY - b.top, limits()));
+  else applyView({ ...view, x: view.x - e.deltaX * lines, y: view.y - e.deltaY * lines });
 }
 
 /* ---- creating in place ---- */
@@ -859,7 +917,11 @@ export function initCanvas(element) {
   });
   gestures = attachGestures(canvasSvg, {
     view: () => view,
-    setView: (v) => applyView(v),
+    setView: (v) => {
+      autoFit = false;
+      applyView(v);
+    },
+    limits,
     done: settle,
     tap: tapAt,
     longPress: pressAt,
@@ -870,7 +932,7 @@ export function initCanvas(element) {
   bus.on("zoom-by", (factor) => {
     const size = box();
     const { top, bottom } = insets();
-    go(zoomAbout(view, factor, size.w / 2, top + (size.h - top - bottom) / 2), true);
+    go(zoomAbout(view, factor, size.w / 2, top + (size.h - top - bottom) / 2, limits()), true);
   });
   bus.on("pan-to", ({ x, y }) => {
     const size = box();
@@ -907,9 +969,14 @@ export function initCanvas(element) {
     rebuild();
     if (first) {
       first = false;
+      startedAt = performance.now();
       if (store.sel) flyToSelection(store.sel, false);
       else fit(false);
     }
   });
-  new ResizeObserver(() => store.model && bus.emit("view", currentView())).observe(root);
+  new ResizeObserver(() => {
+    if (!store.model) return;
+    if (autoFit) fit(performance.now() - startedAt > 1500);
+    else bus.emit("view", currentView());
+  }).observe(root);
 }

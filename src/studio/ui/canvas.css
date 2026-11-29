@@ -47,10 +47,18 @@ text { font-family: var(--font); fill: var(--ink); pointer-events: none; font-fe
 /* a closed tile: header strip over a miniature of its contents */
 .strip { fill: var(--surface-raised); }
 .strip-rule { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.cell { fill: var(--ink-3); fill-opacity: .2; }
-.cell.warn { fill: var(--warn); fill-opacity: .55; }
-.cell.bad { fill: var(--bad); fill-opacity: .6; }
-.cell-frame { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.cell { fill: var(--surface-raised); stroke: var(--line-strong); stroke-width: 1; }
+.cell-bar.warn { fill: var(--warn); }
+.cell-bar.bad { fill: var(--bad); }
+.cell-ttl { font-weight: 500; fill: var(--ink-2); }
+.cell-frame { fill: none; stroke: var(--line); stroke-width: 1; }
+.cell-cap { font-weight: 600; fill: var(--ink-3); }
+
+/* outside labels: a pill with its own surface, so no arrow strikes through it */
+.olabel { pointer-events: none; transition: opacity .18s linear; }
+.olabel rect { fill: var(--surface-raised); stroke: var(--line-strong); stroke-width: 1; }
+.olabel text { font-weight: 600; fill: var(--ink-2); }
+.olabel.dim { opacity: .25; }
 
 /* arrows */
 .edge { fill: none; stroke: var(--ink-2); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -107,7 +115,7 @@ text { font-family: var(--font); fill: var(--ink); pointer-events: none; font-fe
 
 /* a line crossing a label never strikes it through: the text carries a halo of its own box colour */
 .item-top text { paint-order: stroke; stroke-linejoin: round; stroke-width: 4px; vector-effect: non-scaling-stroke; }
-.item-top .find-text { stroke: none; }
+.item-top .find-g .find-text { stroke: none; }
 .item-top.frame text { stroke: var(--surface); }
 .item-top.tile text, .item-top.node text { stroke: var(--surface-raised); }
 

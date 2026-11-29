@@ -4,7 +4,7 @@
 // label is never drawn outside its box.
 
 import { nodeDetail, plural, within } from "./geom.js";
-import { ellipsize, footerPlan, healthOf, layoutHeader, layoutInline, miniatures, splitLabel, worse } from "./layout.js";
+import { CELL_BAR, CELL_PAD, cellTitle, ellipsize, footerPlan, frameCaption, healthOf, layoutHeader, layoutInline, miniatures, splitLabel, worse } from "./layout.js";
 
 const NS = "http://www.w3.org/2000/svg";
 let uid = 0;
@@ -83,6 +83,7 @@ function frame(item, kind, from) {
     tg,
     rect,
     tipLines: null,
+    label: { text: item.id, needs: false },
     put(x, y) {
       place(g, x, y);
       place(tg, x, y);
@@ -156,8 +157,51 @@ export function drawFrame(c, ctx, from) {
     put(title, lay.title, k);
     put(desc, lay.desc, k);
     rec.tipLines = lay.tooltip ? [{ head: name }, ...(purpose ? [{ dim: purpose }] : [])] : null;
+    rec.label = { text: name || c.id, needs: lay.title === null };
   };
   return rec;
+}
+
+/** One miniature cell: a tiny card drawn in screen px at a world position, so its text never scales. */
+function cellCard(m) {
+  const g = svg("g", { class: "cell-g" });
+  const box = svg("rect", { class: "cell", x: 0.5, y: 0.5 });
+  const bar = svg("rect", { class: `cell-bar ${m.tone}`, x: 0.5, width: CELL_BAR, rx: 1 });
+  const label = text("cell-ttl");
+  g.append(box, ...(m.tone === "ok" ? [] : [bar]), label);
+  return {
+    g,
+    set(x, y, w, h, k) {
+      g.setAttribute("transform", `translate(${px(x)} ${px(y)}) scale(${1 / k})`);
+      const r = Math.min(3, h / 4);
+      box.setAttribute("width", px(Math.max(0, w - 1)));
+      box.setAttribute("height", px(Math.max(0, h - 1)));
+      box.setAttribute("rx", px(r));
+      bar.setAttribute("y", px(r + 0.5));
+      bar.setAttribute("height", px(Math.max(0, h - 1 - 2 * r)));
+      const t = cellTitle({ title: m.title, w, h, measure });
+      put(label, t && { text: t.text, size: t.size, x: CELL_BAR + CELL_PAD, baseline: h / 2 + t.size * 0.35 }, 1);
+    },
+  };
+}
+
+/** A nested boundary inside a miniature: an outline with its title as a caption in its top band. */
+function cellFrame(title) {
+  const g = svg("g", { class: "cell-g" });
+  const box = svg("rect", { class: "cell-frame", x: 0.5, y: 0.5 });
+  const label = text("cell-cap");
+  g.append(box, label);
+  return {
+    g,
+    set(x, y, w, h, band, k) {
+      g.setAttribute("transform", `translate(${px(x)} ${px(y)}) scale(${1 / k})`);
+      box.setAttribute("width", px(Math.max(0, w - 1)));
+      box.setAttribute("height", px(Math.max(0, h - 1)));
+      box.setAttribute("rx", px(Math.min(4, h / 4)));
+      const cap = frameCaption({ title, w, band, measure });
+      put(label, cap && { text: cap.text, size: cap.size, x: 6, baseline: 3 + 10 * 0.8 }, 1);
+    },
+  };
 }
 
 /** A closed boundary: a header strip with its name and purpose over a miniature of what is inside. */
@@ -166,12 +210,15 @@ export function drawTile(c, ctx, from) {
   const { model } = ctx;
   const { title: name, desc: purpose } = splitLabel(model.decl.get(c.id)?.label ?? c.lines.join(" "));
   const inside = model.atlas.nodes.filter((n) => within(model, n.id, c.id));
+  const labelOf = (id, fallback) => splitLabel(model.decl.get(id)?.label ?? fallback).title || id;
   const cells = svg("g", { class: "mini" });
-  const minis = miniatures(inside).map((m) => ({ m, el: svg("rect", { class: `cell ${m.tone}`, x: m.x - c.x, y: m.y - c.y, width: m.w, height: m.h }) }));
-  cells.append(...minis.map((x) => x.el));
-  for (const sub of model.atlas.containers.filter((b) => b.id !== c.id && within(model, b.id, c.id))) {
-    cells.append(svg("rect", { class: "cell-frame", x: sub.x - c.x, y: sub.y - c.y, width: sub.w, height: sub.h }));
-  }
+  const minis = miniatures(inside, (n) => labelOf(n.id, n.lines?.join(" ") ?? "")).map((m) => ({ m, card: cellCard(m) }));
+  const subs = model.atlas.containers.filter((b) => b.id !== c.id && within(model, b.id, c.id));
+  const frames = subs.map((sub) => {
+    const inner = [...model.atlas.nodes, ...model.atlas.containers].filter((n) => n.parent === sub.id);
+    return { sub, band: inner.length ? Math.min(...inner.map((n) => n.y)) - sub.y : 0, card: cellFrame(labelOf(sub.id, sub.lines?.join(" ") ?? "")) };
+  });
+  cells.append(...frames.map((f) => f.card.g), ...minis.map((x) => x.card.g));
   rec.g.append(cells);
   const kids = [...model.atlas.nodes, ...model.atlas.containers].filter((n) => n.parent === c.id);
   const header = kids.length ? Math.min(...kids.map((n) => n.y)) - c.y : 0;
@@ -192,10 +239,6 @@ export function drawTile(c, ctx, from) {
     const radius = Math.min(10, w / 4, hh / 4);
     rec.rect.setAttribute("rx", px(radius / k));
     bar(k, tone, radius);
-    for (const { m, el } of minis) {
-      const r = Math.min(3 / k, m.w / 4, m.h / 4);
-      el.setAttribute("rx", px(r));
-    }
     const pad = padOf(w);
     const reserveRight = badge(k, c.summary.findings, w, hh, 8);
     const small = hh < 72;
@@ -213,7 +256,9 @@ export function drawTile(c, ctx, from) {
     // why: the miniature is squeezed into the part below the strip, so no cell is cut by it.
     const gap = 6;
     const squeeze = shown && header > 0 ? Math.max(0.05, (body - gap) / k / Math.max(1, c.h - header)) : 1;
-    cells.setAttribute("transform", shown && header > 0 ? `translate(0 ${px((sh + gap) / k - header * squeeze)}) scale(1 ${px(squeeze)})` : "");
+    const lift = shown && header > 0 ? (sh + gap) / k - header * squeeze : 0;
+    for (const { sub, band, card } of frames) card.set(sub.x - c.x, lift + (sub.y - c.y) * squeeze, sub.w * k, sub.h * squeeze * k, band * squeeze * k, k);
+    for (const { m, card } of minis) card.set(m.x - c.x, lift + (m.y - c.y) * squeeze, m.w * k, m.h * squeeze * k, k);
     cells.style.display = body >= 12 || !shown ? "" : "none";
     if (shown) {
       const r = Math.min(radius, sh) / k;
@@ -234,6 +279,7 @@ export function drawTile(c, ctx, from) {
       for (const t of [foot, meter]) t.style.display = "none";
     }
     rec.tipLines = lay.tooltip || !shown ? [{ head: name || c.id }, ...(purpose ? [{ dim: purpose }] : []), { dim: count }] : null;
+    rec.label = { text: name || c.id, needs: !shown };
   };
   return rec;
 }
@@ -282,6 +328,7 @@ export function drawNode(n, ctx, from) {
     if (plan.mode !== "none" && lay.title) paintMeters(foot, plan, w, hh, pad, k);
     if (street && lay.title) paintColumns(cols, detailsOf(), state.info, { w, hh, pad, top: lay.bottom + 10, bottom: hh - plan.reserve - 8, k });
     rec.tipLines = lay.tooltip || !lay.title ? [{ head: name || n.id }, ...(purpose ? [{ dim: purpose }] : [])] : null;
+    rec.label = { text: name || n.id, needs: !lay.title };
   };
   return rec;
 }
