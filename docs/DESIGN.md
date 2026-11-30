@@ -3235,7 +3235,8 @@ errors and `to place` unmapped files, and no `stale-edge`, `planned-realized`, `
 
 **CLI.** `init --suggest [PATH]` writes nothing and prints the styles, least work first, then
 `as it is` (the import graph as it stands, the plain `driftwall init`), then `Write one: driftwall
-init --style <id>`. `--format json` gives, per style, `id`, `title`, `summary`, `applies`,
+init --style <id>` for the best style, or `None fits. Start from the code as it is: driftwall init`
+when no style applies. `--format json` gives, per style, `id`, `title`, `summary`, `applies`,
 `problems`, `to_place`, `work` (null when it does not apply), `roles` (`id` and `globs`, every role
 in catalogue order), `missing` (the roles no file matches, `tests` aside) and `findings_by_kind`,
 and `best`, the id of the first style that applies or null. `init --style <id> [PATH]` writes the

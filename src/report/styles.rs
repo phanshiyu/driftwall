@@ -102,12 +102,11 @@ pub fn render_suggestion_text(suggestion: &Suggestion, path: &str) -> String {
     push_rows(&mut out, &styles, id_width, work_width);
     out.push('\n');
     push_rows(&mut out, &[as_it_is], id_width, work_width);
-    let pick = suggestion
-        .best
-        .as_deref()
-        .or_else(|| suggestion.styles.first().map(|fit| fit.id.as_str()));
-    if let Some(id) = pick {
-        let _ = write!(out, "\nWrite one: driftwall init --style {id}\n");
+    match suggestion.best.as_deref() {
+        Some(id) => {
+            let _ = write!(out, "\nWrite one: driftwall init --style {id}\n");
+        }
+        None => out.push_str("\nNone fits. Start from the code as it is: driftwall init\n"),
     }
     out
 }
@@ -229,7 +228,7 @@ mod tests {
         none.best = None;
         let text = render_suggestion_text(&none, "repo");
         assert!(text.contains("does not fit: found nothing\n"));
-        assert!(text.ends_with("Write one: driftwall init --style layered\n"));
+        assert!(text.ends_with("\nNone fits. Start from the code as it is: driftwall init\n"));
     }
 
     #[test]
