@@ -45,7 +45,9 @@ fn node_of(path: &Path) -> Option<String> {
 #[test]
 fn lint_depends_on_the_other_engine_nodes() {
     let all = dogfood();
-    let deps = dependencies(&all, "src/lint/mod.rs");
+    // why: the walk and the import extraction moved from `lint/mod.rs` to `lint/repository.rs`, which `lint` is as a whole.
+    let mut deps = dependencies(&all, "src/lint/mod.rs");
+    deps.extend(dependencies(&all, "src/lint/repository.rs"));
     for expected in [
         // why: `diagram/mod.rs` only re-exports `parse`, so lint depends on the file that defines it.
         "src/diagram/parse.rs",
@@ -155,6 +157,7 @@ fn each_model_entry_file_declares_and_re_exports_its_submodules_and_nothing_else
                 "picture",
                 "rules",
                 "status",
+                "styles",
                 "where_answer",
             ],
         ),

@@ -3175,6 +3175,78 @@ labels, order, cycles), with the `%% map` lines last.
   again therefore needs `--force` only for the contract, and rewrites it to the same contents,
   because every file is then owned by an existing tag.
 
+### Architecture styles
+
+`driftwall init --suggest` and `driftwall init --style <id>` start from an architecture the user
+picks, not from the import graph. The gap between the code and the style is never declared: the
+written contract holds only the style's own allowed arrows, so the gap shows up as ordinary lint
+findings, which are the migration backlog.
+
+**Catalogue.** Four styles, one Rust table (`src/styles/catalogue.rs`); every role, label and arrow
+a style writes comes from it. A role is a node id, a label, and the directory names that identify it.
+Names are compared normalised: lowercase, with `-`, `_` and `.` removed (`use_cases`, `use-cases` and
+`UseCases` are `usecases`). Within a style an alias belongs to one role (a unit test holds this);
+across styles aliases repeat.
+
+| id | roles (aliases of the first few) | arrows |
+|---|---|---|
+| `layered` | `ui` (ui, views, pages, controllers, components, cli, web), `logic` (logic, services, usecases, domain, core), `data` (data, db, repository, store, persistence) | ui to logic, logic to data |
+| `hexagonal` | `domain` (domain, core, model, entities), `ports` (port, ports), `application` (application, app, usecases, services), `adapters` (adapters, infrastructure, http, api, web, cli, repository, gateway) | adapters to application, ports and domain; application to ports and domain; ports to domain |
+| `clean` | `entities`, `usecases` (usecases, interactors, application), `interfaces` (interfaces, adapters, controllers, presenters, gateways), `frameworks` (frameworks, infrastructure, drivers, db, web, ui, cli) | frameworks to interfaces, interfaces to usecases, usecases to entities |
+| `feature-slices` | `app` (app, main, cmd, bin, entry, pages, routes), `features` (a container: feature, features, module, modules, slice, slices) | app to features |
+
+Every style also has `shared` (shared, common, lib, utils, helpers, types) and `tests` (test, tests,
+spec, specs, e2e, testing, `__tests__`). Every other production role, and the boundary of the
+features, has an arrow to `shared`; `tests` has a `-->|test|` arrow to every other role. A role no
+file matches is still declared, so the design is whole. The container role of `feature-slices` is a
+boundary `features` holding one node `feature-<module>` per module of each matched directory,
+derived by the ownership code of "Module nodes" (the ids are those `lint` derives, never a copy);
+`app --> features` and `features --> shared` are boundary edges, so a cross-feature import is an
+`undeclared-edge`. With no module there is no boundary and none of its arrows. A module name that
+is no node id leaves the container out of that style.
+
+**Matching.** The source files are those `lint` and `init` discover. For a file, the file stem
+counts as the deepest segment (so `src/domain.rs` is `domain`, mapped by the file's own path), then
+the directories from the deepest to the shallowest; the first whose normalised name is an alias of a
+role decides, and the glob is the path up to and including that directory, ending in `/`. A container
+is matched by a directory only. A path whose glob would not survive the `%% map` syntax (a space,
+comma, colon, `*` or `?`) is unmapped. The globs of a role are sorted and deduplicated, and a
+directory glob is dropped when the nearest glob around it belongs to the same role, since the
+shallower one maps its files. A style **applies** when at least two of its own roles match a file. Each
+module of the container counts as one, since each is a node of the design; `shared` and `tests` do
+not count, since nearly every repository has both. One that does not apply gets no score.
+
+**Two passes.** Every style is a `Contract` rendered by the contract renderer, with the header of
+the legend and a line `%% Style: <title> (driftwall init --style <id>).`. Pass one draws every arrow
+dotted and lints it. Pass two draws solid every arrow pass one reported `planned-realized`, and is the
+contract that is written and scored; it has no `stale-edge` and no `planned-realized`. Both passes lint
+one reading of the code: `lint::Repository` walks the repository and extracts its imports once and
+`Repository::observe` lints any contract text against it (`observe_source` is the same path). The
+imports are read again only when a contract changes what an import is: the facades, or, for a
+repository whose Rust code embeds a file that is not source, which such files a node owns.
+
+**Score.** For a style that applies, from pass two: `problems` is the number of findings of severity
+error other than `unmapped-file` (the number `lint` prints for the written contract), `to place` the
+number of `unmapped-file` findings, and `work` their sum. Styles rank by `work`, ascending, ties in
+catalogue order; those that do not apply come after, in catalogue order. The invariant, tested for
+every fixture and for this repository: `init --style` followed by `lint` reports exactly `problems`
+errors and `to place` unmapped files, and no `stale-edge`, `planned-realized`, `stale-map` or
+`unknown-node`.
+
+**CLI.** `init --suggest [PATH]` writes nothing and prints the styles, least work first, then
+`as it is` (the import graph as it stands, the plain `driftwall init`), then `Write one: driftwall
+init --style <id>`. `--format json` gives, per style, `id`, `title`, `summary`, `applies`,
+`problems`, `to_place`, `work` (null when it does not apply), `roles` (`id` and `globs`, every role
+in catalogue order), `missing` (the roles no file matches, `tests` aside) and `findings_by_kind`,
+and `best`, the id of the first style that applies or null. `init --style <id> [PATH]` writes the
+pass-two contract to `--contract` (default `architecture.mmd`), only `%% map` lines and no `.arch`
+file, refuses to overwrite one unless `--force`, prints the style's row and the `driftwall lint`
+command that lists the problems, and exits 0 whatever the score. A style that does not apply is
+written the same, from the roles that matched. A repository without source files gets the catalogue
+design with every arrow dotted and no `%% map` line instead of `NoSources`. An unknown id is a usage
+error (exit 2) that lists the ids. `--style` and `--suggest` conflict with each other and with
+`--depth`, `--no-tags` and `--map`.
+
 ## Diff beyond the contract
 
 Contract edges are not the only way to make a finding disappear. An agent can move the imported
@@ -3239,6 +3311,8 @@ A failing lint is not an error, so `anyhow` is used only at the entry point and 
 ```
 driftwall lint [PATH] [--contract FILE] [--format text|json|sarif] [--strict] [--baseline FILE | --write-baseline FILE]
 driftwall init [PATH] [--depth N] [--contract FILE] [--no-tags | --map] [--force]
+driftwall init [PATH] --suggest [--format text|json]
+driftwall init [PATH] --style <id> [--contract FILE] [--force]
 driftwall where <FILE> [--root DIR] [--contract FILE] [--format text|json]
 driftwall brief [PATH] [--contract FILE] [--format text|json]
 driftwall neighbors <NODE> [PATH] [--contract FILE] [--format text|json] [--files] [--all-sites]

@@ -11,6 +11,7 @@ mod overview;
 mod picture;
 mod rules;
 mod status;
+mod styles;
 mod where_answer;
 
 pub use baseline::{Applied, Baseline, BaselineError, BaselineOutcome, DebtAdded, path_key};
@@ -30,4 +31,5 @@ pub use rules::{
     RulesSummary,
 };
 pub use status::{Declaration, EdgeStatus, Seen, edge_status};
+pub use styles::{RoleGlobs, StyleFit, StyleWritten, Suggestion};
 pub use where_answer::WhereAnswer;

@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::OwnershipError;
 use super::locate::{locate, locate_mapped};
 use super::lookup::owner_in;
-use super::mapping::{MapContext, Mapper, scan_mapped};
+use super::mapping::{MapContext, Mapper, scan_mapped, scan_mapped_in};
+use super::{OwnershipError, Survey};
 use crate::code::Located;
 use crate::code::{DirTag, Ownership};
 use crate::contract::{MapRule, NodeId};
@@ -41,6 +41,18 @@ impl<'a> Mechanism<'a> {
         match self {
             Self::Tags => super::scan(root),
             Self::Maps(context) => scan_mapped(root, context),
+        }
+    }
+
+    /// [`Mechanism::scan`] on a walk that was already made. The `.arch` files are read again from
+    /// disk, as they are the one thing a walk does not keep.
+    ///
+    /// # Errors
+    /// The same as [`Mechanism::scan`], except for the walk.
+    pub fn scan_in(self, survey: &Survey) -> Result<Ownership, OwnershipError> {
+        match self {
+            Self::Tags => super::scan(survey.root()),
+            Self::Maps(context) => scan_mapped_in(survey, context),
         }
     }
 

@@ -12,6 +12,7 @@ mod json;
 mod locate;
 mod overview;
 mod sarif;
+mod styles;
 mod text;
 
 #[cfg(test)]
@@ -31,4 +32,5 @@ pub use overview::{
     render_overview_text,
 };
 pub use sarif::{render_sarif, render_sarif_baselined};
+pub use styles::{render_style_written, render_suggestion_json, render_suggestion_text};
 pub use text::{render_text, render_text_baselined};

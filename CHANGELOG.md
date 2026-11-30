@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `driftwall init --suggest` measures the code against four built-in architectures (`layered`, `hexagonal`, `clean`, `feature-slices`) and ranks them by the lint findings and unplaced files each would leave; `driftwall init --style <id>` writes one as the contract, with only its own arrows, so the gap is the lint backlog. `lint::Repository` reads a repository once for any number of contracts.
+
 ## 0.7.0 - 2026-11-30
 
 - `driftwall studio` page: a map that zooms like a map. Layers and boundaries are tiles with a header and a miniature of their contents, named when there is room; zooming opens them into frames, then node cards, then a node's files, interface and packages. Arrows show for the selection and for problems, curves between tiles and routed lines between cards; focusing a boundary shows only the arrows that cross its border. Text never leaves its box, and an item too small for its name gets a label beside it. Plain wheel pans and ctrl or pinch zooms; fit and fly use the canvas left free by the panels. Canvas first, like a whiteboard: a floating toolbar (select, pan, node, boundary, arrow), double-click to add a node named inline, drag a rectangle to make a boundary, drag between boxes to connect, a toast with Undo after every change, no save button, `?` for the keyboard map, light and dark.

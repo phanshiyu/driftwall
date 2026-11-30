@@ -25,7 +25,8 @@ pub enum Command {
     Lint(LintArgs),
     /// Write a baseline contract and `.arch` tags for an existing repository.
     ///
-    /// The result lints clean. Refuses to overwrite existing files unless `--force`.
+    /// The result lints clean. Refuses to overwrite existing files unless `--force`. With
+    /// `--suggest` it ranks the built-in architectures instead, and `--style ID` writes one.
     Init(InitArgs),
     /// Show what a file is and which node owns it, with the .arch file that decided it.
     ///
@@ -332,6 +333,25 @@ pub struct InitArgs {
     /// Overwrite an existing contract or `.arch` file.
     #[arg(long)]
     pub force: bool,
+    /// Measure every built-in architecture against the code and write nothing.
+    ///
+    /// Ranks the styles by the work left: lint findings of the contract each would write, and
+    /// files no role claims.
+    #[arg(long, conflicts_with_all = ["style", "depth", "no_tags", "map"])]
+    pub suggest: bool,
+    /// Write a built-in architecture as the contract: its arrows only, the gap left to `lint`.
+    ///
+    /// The mapping is written as `%% map` lines; no `.arch` file is written.
+    #[arg(
+        long,
+        value_name = "ID",
+        value_parser = clap::builder::PossibleValuesParser::new(driftwall::styles::ids()),
+        conflicts_with_all = ["suggest", "depth", "no_tags", "map"]
+    )]
+    pub style: Option<String>,
+    /// Output format of `--suggest`.
+    #[arg(long, value_enum, default_value_t = ViewFormat::Text, requires = "suggest")]
+    pub format: ViewFormat,
 }
 
 #[cfg(test)]

@@ -439,6 +439,7 @@ fn read_tag(root: &Path, arch_file: &Path) -> Result<arch::ArchTag, OwnershipErr
 }
 
 /// What the walk found, root-relative and sorted.
+#[derive(Debug, Clone)]
 struct Discovered {
     sources: Vec<PathBuf>,
     assets: Vec<PathBuf>,
@@ -446,6 +447,45 @@ struct Discovered {
     excluded: BTreeMap<Exclusion, BTreeSet<PathBuf>>,
     unread: BTreeMap<String, BTreeSet<PathBuf>>,
     ignored: BTreeSet<PathBuf>,
+}
+
+/// One walk of a repository, kept so that several contracts can be applied to it without walking
+/// again: the files the scan found, before any contract decides who owns them.
+#[derive(Debug, Clone)]
+pub struct Survey {
+    root: PathBuf,
+    found: Discovered,
+    /// The entry files that declare nothing, read once.
+    trivial: BTreeSet<PathBuf>,
+}
+
+impl Survey {
+    /// Walks the repository at `root`, the way every scan does.
+    ///
+    /// # Errors
+    /// The tree cannot be walked or a file cannot be read.
+    pub fn read(root: &Path) -> Result<Self, OwnershipError> {
+        let found = discover(root)?;
+        let trivial = trivial_files(root, found.sources.iter().map(PathBuf::as_path));
+        Ok(Self {
+            root: root.to_path_buf(),
+            found,
+            trivial,
+        })
+    }
+
+    /// The repository root the walk started at.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The source files the walk found, relative to the root and sorted: neither excluded nor
+    /// hidden by an ignore file.
+    #[must_use]
+    pub fn sources(&self) -> &[PathBuf] {
+        &self.found.sources
+    }
 }
 
 /// The patterns of the root `.driftwallignore` that whitelist (`!pattern`) files.

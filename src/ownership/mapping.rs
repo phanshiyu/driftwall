@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Decided, Discovered, Owner, OwnershipError, Rule, Verdict, classify, discover, peers_without,
+    Decided, Discovered, Owner, OwnershipError, Rule, Survey, Verdict, classify, peers_without,
     relative_to_root,
 };
-use super::{folds, module_name, trivial_files};
+use super::{folds, module_name};
 use crate::code::{DirTag, Location, MapSite, Ownership, Scope, Tag};
 use crate::contract::{MapGlob, MapRule, MapTarget, NodeId, Specificity};
 
@@ -155,6 +155,17 @@ impl<'a> Mapper<'a> {
 /// As [`Mechanism::scan`](super::Mechanism::scan) for the walk, plus [`OwnershipError::AmbiguousMap`] when two globs tie
 /// for a source file, and [`OwnershipError::InvalidModule`] at the map line of a module rule.
 pub fn scan_mapped(root: &Path, context: MapContext<'_>) -> Result<Ownership, OwnershipError> {
+    scan_mapped_in(&Survey::read(root)?, context)
+}
+
+/// [`scan_mapped`] on a walk that was already made, so the repository is not walked again.
+///
+/// # Errors
+/// As [`scan_mapped`], except for the walk.
+pub fn scan_mapped_in(
+    survey: &Survey,
+    context: MapContext<'_>,
+) -> Result<Ownership, OwnershipError> {
     let Discovered {
         sources,
         assets,
@@ -162,9 +173,9 @@ pub fn scan_mapped(root: &Path, context: MapContext<'_>) -> Result<Ownership, Ow
         excluded,
         unread,
         ignored,
-    } = discover(root)?;
+    } = survey.found.clone();
     let mapper = Mapper::new(context);
-    let trivial = trivial_files(root, sources.iter().map(PathBuf::as_path));
+    let trivial = survey.trivial.clone();
     let mut dirs: BTreeMap<PathBuf, DirTag> = BTreeMap::new();
     for entry in &mapper.entries {
         if let (MapTarget::Modules(prefix), Some(dir)) =

@@ -14,6 +14,7 @@ mod layers;
 mod observe;
 mod packages;
 mod reconcile;
+mod repository;
 mod rules;
 mod siblings;
 mod undrawable;
@@ -52,15 +53,16 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::code::{Language, Ownership, PackageUse, Symbol};
+use crate::code::{Ownership, PackageUse, Symbol};
 use crate::contract::{Contract, DEFAULT_CONTRACT, Edge, NodeId};
 use crate::diagram::{self, DiagramError};
 use crate::ownership::{self, OwnershipError};
-use crate::reading::imports::{self, ImportsError};
+use crate::reading::imports::ImportsError;
 use crate::results::{BlindSpots, InterfaceEntry, LintReport, NodeBudget, PackageSummary, Site};
 
 pub use observe::{observed_edges, observed_symbols};
 pub use reconcile::{boundary_seen, reconcile};
+pub use repository::Repository;
 
 /// Settings for [`run`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,7 +185,7 @@ pub fn run(root: &Path, options: &LintOptions) -> Result<LintReport, LintError> 
 /// The same as [`run`].
 pub fn observe(root: &Path, options: &LintOptions) -> Result<Observation, LintError> {
     let contract = read_contract(root, &options.contract)?;
-    observe_contract(root, options, contract)
+    Repository::read(root)?.observe(options, contract)
 }
 
 /// Like [`observe`], for contract text the caller already holds, such as an unsaved proposal.
@@ -196,107 +198,6 @@ pub fn observe_source(
     options: &LintOptions,
     source: &str,
 ) -> Result<Observation, LintError> {
-    observe_contract(root, options, parse_contract(source, &options.contract)?)
-}
-
-fn observe_contract(
-    root: &Path,
-    options: &LintOptions,
-    contract: Contract,
-) -> Result<Observation, LintError> {
-    let ownership = scan_ownership(root, &options.contract, &contract)?;
-    let owners = ownership::Mechanism::of(&options.contract, &contract.maps).owners();
-
-    // why: files of unsupported languages are skipped here, so only extractable sources are read.
-    let files: BTreeMap<PathBuf, Language> = ownership
-        .owners
-        .keys()
-        .chain(&ownership.unmapped)
-        .filter_map(|path| Some((path.clone(), ownership::language_in(root, path)?)))
-        .collect();
-    let assets: BTreeSet<PathBuf> = ownership
-        .asset_owners
-        .keys()
-        .chain(&ownership.asset_unmapped)
-        .cloned()
-        .collect();
-    // why: a folded entry file is never read as owned source, but an import can still name it.
-    let excluded: BTreeSet<PathBuf> = ownership
-        .excluded
-        .values()
-        .flatten()
-        .chain(&ownership.folded)
-        .cloned()
-        .collect();
-    let mut imports = imports::collect_with_facades(
-        root,
-        &files,
-        &assets,
-        &ownership.asset_unmapped,
-        &excluded,
-        &facade::files(&contract, &ownership),
-    )?;
-    let owner_of = |path: &Path| owners.owner(path, &ownership.tag_dirs);
-
-    // why: an alias to a build output has no file, so the edges are computed against an ownership
-    // why: that also owns those target paths; the ownership reported stays the scanned one.
-    let edge_ownership =
-        observe::alias_to_build_outputs(&contract, &ownership, &mut imports, owner_of);
-    let mut report = reconcile(&contract, &edge_ownership, &imports, &options.contract);
-    let observed = observed_edges(&contract, &edge_ownership, &imports);
-    // why: budgets read line counts, which the pure core cannot, so their findings join its report here.
-    let interfaces = interface::interfaces(&contract, &edge_ownership, &imports);
-    let budgets = budget::measure(&contract, &ownership, &observed, &interfaces, |path| {
-        ownership::line_count(root, path)
-    });
-    report
-        .violations
-        .extend(budget::findings(&budgets, &options.contract));
-    report.violations.extend(facade::findings(
-        &contract,
-        &ownership,
-        &imports,
-        &options.contract,
-    ));
-    report
-        .violations
-        .extend(facade::without_exports(&contract, &options.contract));
-    report
-        .violations
-        .extend(bare_comment::findings(&contract, &options.contract));
-    report
-        .violations
-        .extend(undrawable::findings(&contract, &options.contract));
-    report.violations.sort();
-    report.violations.dedup();
-    let symbols = observed_symbols(&contract, &edge_ownership, &imports);
-    let undeclared = observe::undeclared_owners(&contract, &ownership, &imports);
-    let blind_spots = BlindSpots::build(
-        &ownership,
-        owner_of,
-        |path| Some(ownership::line_count(root, path)),
-        imports
-            .values()
-            .flat_map(|found| &found.skipped)
-            .chain(&undeclared),
-        imports.values().flat_map(|found| &found.unresolved),
-    );
-    let packages = packages::node_packages(&contract, &ownership, &imports);
-    let package_uses = imports
-        .iter()
-        .filter(|(_, found)| !found.packages.is_empty())
-        .map(|(file, found)| (file.clone(), found.packages.clone()))
-        .collect();
-    Ok(Observation {
-        contract,
-        ownership,
-        observed,
-        budgets,
-        interfaces,
-        symbols,
-        packages,
-        package_uses,
-        report,
-        blind_spots,
-    })
+    let contract = parse_contract(source, &options.contract)?;
+    Repository::read(root)?.observe(options, contract)
 }

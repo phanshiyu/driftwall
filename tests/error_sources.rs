@@ -27,6 +27,7 @@ mod witness {
     use driftwall::report::ReportError;
     use driftwall::results::BaselineError;
     use driftwall::studio::StudioError;
+    use driftwall::styles::StylesError;
     use driftwall::views::ViewsError;
 
     /// An error enum with one sample per variant and a variant-name list the compiler keeps whole.
@@ -141,6 +142,7 @@ mod witness {
         RoundTrip,
         MapUnsupported,
     );
+    witness!(StylesError: Lint, Unknown, Conflict, Io);
     witness!(ReportError: Serialize);
     witness!(
         StudioError: Read,
@@ -170,6 +172,7 @@ mod witness {
         InitError::TYPE,
         ReportError::TYPE,
         StudioError::TYPE,
+        StylesError::TYPE,
     ];
 
     fn io_error() -> io::Error {
@@ -536,6 +539,23 @@ mod witness {
         }
     }
 
+    impl Build for StylesError {
+        fn build() -> Vec<Self> {
+            vec![
+                Self::Lint(LintError::Ownership(ownership_error())),
+                Self::Unknown {
+                    id: "onion".to_owned(),
+                    known: "layered".to_owned(),
+                },
+                Self::Conflict { path: path() },
+                Self::Io {
+                    path: path(),
+                    source: io_error(),
+                },
+            ]
+        }
+    }
+
     impl Build for ReportError {
         fn build() -> Vec<Self> {
             vec![Self::Serialize(
@@ -645,6 +665,11 @@ mod witness {
     #[test]
     fn report_error_does_not_repeat_its_cause() {
         check::<ReportError>();
+    }
+
+    #[test]
+    fn styles_error_does_not_repeat_its_cause() {
+        check::<StylesError>();
     }
 
     #[test]

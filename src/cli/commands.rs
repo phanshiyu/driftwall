@@ -6,12 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use driftwall::contract::DEFAULT_CONTRACT;
 use driftwall::init::{self, InitOptions, InitSummary, MappingOutput, WriteOptions};
 use driftwall::lint::{self, LintOptions};
 use driftwall::report;
 use driftwall::results::{Applied, Baseline, BlindSummary, LintReport};
+use driftwall::styles;
 
-use crate::args::{BaselineMode, Command, InitArgs, LintArgs, LintFormat};
+use crate::args::{BaselineMode, Command, InitArgs, LintArgs, LintFormat, ViewFormat};
 use crate::outcome::Outcome;
 use crate::{diff, locate, render, studio, views};
 
@@ -143,6 +145,12 @@ const fn mapping_output(args: &InitArgs) -> MappingOutput {
 
 fn run_init(args: &InitArgs) -> Result<Run> {
     require_directory(&args.path)?;
+    if args.suggest {
+        return suggest(args);
+    }
+    if let Some(id) = &args.style {
+        return write_style(args, id);
+    }
     let options = InitOptions { depth: args.depth };
     let mut write = WriteOptions {
         mapping: mapping_output(args),
@@ -155,6 +163,42 @@ fn run_init(args: &InitArgs) -> Result<Run> {
     let summary = init::run(&args.path, &options, &write)?;
     Ok(Run {
         stdout: with_note(render_init_summary(&summary), &summary.blind_spots),
+        outcome: Outcome::Clean,
+    })
+}
+
+/// `driftwall init --suggest`: every built-in architecture against the code, nothing written.
+fn suggest(args: &InitArgs) -> Result<Run> {
+    let suggestion = styles::suggest(&args.path)?;
+    let stdout = match args.format {
+        ViewFormat::Text => {
+            report::render_suggestion_text(&suggestion, &args.path.display().to_string())
+        }
+        ViewFormat::Json => report::render_suggestion_json(&suggestion)?,
+    };
+    Ok(Run {
+        stdout,
+        outcome: Outcome::Clean,
+    })
+}
+
+/// `driftwall init --style ID`: writes the style as the contract.
+fn write_style(args: &InitArgs, id: &str) -> Result<Run> {
+    let contract = args
+        .contract
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_CONTRACT));
+    let written = styles::write(&args.path, id, &contract, args.force)?;
+    let mut lint = vec!["driftwall lint".to_owned()];
+    if args.path != Path::new(".") {
+        lint.push(args.path.display().to_string());
+    }
+    if contract != Path::new(DEFAULT_CONTRACT) {
+        lint.push(format!("--contract {}", contract.display()));
+    }
+    let lint = lint.join(" ");
+    Ok(Run {
+        stdout: report::render_style_written(&written, &lint),
         outcome: Outcome::Clean,
     })
 }

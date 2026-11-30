@@ -114,6 +114,22 @@ has. That is a snapshot, not a design. Open the file, then:
 Add `driftwall lint .` to CI or a pre-commit hook. Exit codes: `0` clean, `1` violations, `2` the
 tool itself failed (bad diagram syntax, unreadable file, bad arguments).
 
+### Pick an architecture
+
+Rather than start from what the code does, start from the architecture you want. `init --suggest`
+measures how far your code is from each built-in style (`layered`, `hexagonal`, `clean`,
+`feature-slices`) and writes nothing:
+
+```sh
+driftwall init --suggest .
+driftwall init --style layered .
+driftwall lint .
+```
+
+`--style` writes that style as the contract: its own allowed arrows and `%% map` lines for the
+folders it recognises. What the code does that the style does not allow is not declared, so `lint`
+reports it, and that list is your migration backlog.
+
 ### Adopting on a repo with existing debt
 
 A contract that leaves existing debt undeclared makes `lint` fail until it is all fixed. Record the
@@ -141,7 +157,7 @@ files that have a `<script>` element. Other files are not read. The exact file e
 | Command | What it does |
 | --- | --- |
 | `driftwall lint [PATH]` | Check the code against the contract. Flags: `--contract FILE`, `--format text\|json\|sarif`, `--strict` (warnings fail too), `--baseline FILE`, `--write-baseline FILE`. |
-| `driftwall init [PATH]` | Write a first contract for an existing repository. Flags: `--depth N`, `--contract FILE`, `--map`, `--no-tags`, `--force`. |
+| `driftwall init [PATH]` | Write a first contract for an existing repository. Flags: `--depth N`, `--contract FILE`, `--map`, `--no-tags`, `--force`. With `--suggest` it ranks the built-in architectures; `--style ID` writes one. |
 | `driftwall where FILE` | Show which component owns a file, and why. Flags: `--root DIR`, `--contract FILE`, `--format text\|json`. |
 | `driftwall brief [PATH]` | Print the whole architecture and its current state. Made for agents. Flags: `--contract FILE`, `--format text\|json`. |
 | `driftwall neighbors NODE [PATH]` | Print one component with every edge in or out, and the file and line of each import. Flags: `--contract FILE`, `--format text\|json`, `--files`, `--all-sites`. |
@@ -287,6 +303,7 @@ flowchart LR
     studio["studio: local editor server, review mode"]
     studio-ui["studio-ui: the editor in the browser"]
     init["init: baseline generator"]
+    styles["styles: the built-in architectures and how well each fits"]
     lint["lint: reconcile code graph vs diagram"]
     views["views: brief, neighbors, where, diff"]
   end
@@ -331,6 +348,7 @@ flowchart LR
   cli --> drawing
   cli --> studio
   cli --> init
+  cli --> styles
   cli --> lint
   cli --> report
   cli --> results
@@ -368,6 +386,11 @@ flowchart LR
   report --> results
   results --> code
   results --> contract
+  styles --> contract
+  styles --> diagram
+  styles --> lint
+  styles --> ownership
+  styles --> results
   syntax --> code
   tests -->|test| code
   tests -->|test| contract
@@ -376,6 +399,7 @@ flowchart LR
   tests -->|test| studio
   tests -->|test| imports
   tests -->|test| init
+  tests -->|test| styles
   tests -->|test| lint
   tests -->|test| ownership
   tests -->|test| report
@@ -401,7 +425,7 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 10, files 15, lines 1900
+  %% budget cli: fan-out 11, files 15, lines 1950
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 30, lines 12500, interface 10
@@ -409,16 +433,17 @@ flowchart LR
   %% budget go: fan-out 2, files 10, lines 1600, interface 6
   %% budget imports: fan-out 8, files 30, lines 5800, interface 6
   %% budget init: fan-out 6, files 23, lines 5700, interface 5
-  %% budget lint: fan-out 6, files 30, lines 7400, interface 9
+  %% budget lint: fan-out 6, files 30, lines 7400, interface 10
   %% budget markup: lines 700, interface 3
-  %% budget ownership: fan-out 3, files 18, lines 5800, interface 11
+  %% budget ownership: fan-out 3, files 18, lines 5800, interface 12
   %% budget python: fan-out 2, files 17, lines 3800, interface 8
-  %% budget report: fan-out 3, files 17, lines 5300, interface 19
-  %% budget results: fan-out 2, files 14, lines 3000, interface 40
+  %% budget report: fan-out 3, files 17, lines 5300, interface 22
+  %% budget results: fan-out 2, files 14, lines 3000, interface 44
   %% budget rust: fan-out 2, files 24, lines 4200, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
   %% budget studio: fan-out 7, files 14, lines 3500, interface 3
   %% budget studio-ui: files 28, lines 6200
+  %% budget styles: fan-out 5, files 6, lines 1500, interface 4
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
   %% budget syntax: files 12, lines 900, interface 30
   %% budget views: fan-out 6, files 13, lines 2300, interface 11
@@ -443,6 +468,7 @@ flowchart LR
   %% packages rust: rayon, serde, toml, tree_sitter, tree_sitter_rust
   %% packages shell: tree_sitter, tree_sitter_bash
   %% packages swift: tree_sitter, tree_sitter_swift
+  %% packages styles: thiserror
   %% packages syntax: tree_sitter
   %% packages views: thiserror
   %% packages web: jsonc_parser, serde, serde_json, tree_sitter, tree_sitter_javascript, tree_sitter_typescript
@@ -450,6 +476,7 @@ flowchart LR
   %% map cli: src/cli/, src/lib.rs
   %% map lint: src/lint/
   %% map init: src/init/
+  %% map styles: src/styles/
   %% map diagram: src/diagram/
   %% map ownership: src/ownership/
   %% map imports: src/reading/imports/
