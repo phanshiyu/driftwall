@@ -3347,7 +3347,9 @@ A finding at an import site written in test code (`test_only`, see "Import kind"
 `private-symbol`, `upward-edge` and `denied-edge` carry the mark; no other kind does. The text puts `(test code)` after the kind, `src/a.test.ts:3: error[undeclared-edge]
 (test code): ...`, so `file:line:` stays the start of the line. The JSON violation has `"test_only": true`,
 the key being absent on any other finding, so existing consumers see no change. A SARIF result has
-`"properties": {"testOnly": true}`, also only then. Whether a test site is allowed is decided by the edge
+`"properties": {"testOnly": true}`, also only then. A result's `artifactLocation.uri` is the path with
+every byte outside letters, digits, `-._~` and `/` written as `%XX`, so it is a valid URI reference.
+Whether a test site is allowed is decided by the edge
 kinds as before; the mark only tells the reader that the site is test code.
 
 ### Contract picture
@@ -3548,7 +3550,8 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   Planned-realized: amber. A status colours the arrow and a kind sets its dashes and head.
 - Text. Widths come from a fixed table (Helvetica advances for printable ASCII, 1 em for anything
   else), 13 px for nodes and 12 px bold for boundary titles, wrapped at 200 px at spaces or inside a
-  long word. No font file, no browser.
+  long word. Control characters, and U+FFFE and U+FFFF, which no XML 1.0 document can hold, are
+  spaces. No font file, no browser.
 - SVG. Colours are CSS custom properties with a `prefers-color-scheme: dark` override, the font stack
   is `-apple-system, "Segoe UI", Helvetica, Arial, sans-serif`, and ids and labels are XML-escaped.
 - Determinism. Every list is sorted by id, never by declaration or hash order, and geometry is whole

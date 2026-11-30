@@ -57,8 +57,13 @@ async function save() {
   saving = true;
   const result = await setSource(area.value);
   if (result.ok) {
-    dirty = false;
     failure = null;
+    // why: what was typed while the request ran is not applied yet; it stays, and is sent next.
+    dirty = area.value !== store.state.source;
+    if (dirty) {
+      clearTimeout(autosave);
+      autosave = setTimeout(save, 900);
+    }
   } else if (result.error && result.error !== "stale") {
     const at = /line (\d+)/i.exec(result.error);
     failure = { line: at ? Number(at[1]) : 0, message: result.error.replace(/^(.*?parse error:?\s*)?(line \d+:\s*)?/i, "") };

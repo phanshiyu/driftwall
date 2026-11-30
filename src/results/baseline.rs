@@ -219,8 +219,10 @@ impl Baseline {
                 });
             }
             let count = count
-                .parse::<usize>()
-                .ok()
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+                .then(|| count.parse::<usize>().ok())
+                .flatten()
                 .filter(|&n| n > 0)
                 .ok_or_else(|| BaselineError::BadCount {
                     line,
@@ -422,6 +424,12 @@ mod tests {
         assert_eq!(baseline.total(), 2);
         let again = Baseline::parse(&baseline.render()).unwrap();
         assert_eq!(again.render(), baseline.render());
+    }
+
+    #[test]
+    fn a_count_with_a_plus_sign_is_not_a_positive_integer() {
+        let error = Baseline::parse("undeclared-edge +1 a --> b\n").unwrap_err();
+        assert!(matches!(error, BaselineError::BadCount { line: 1, .. }));
     }
 
     #[test]

@@ -52,6 +52,7 @@ fn marker(text: &str, line: u32) -> Option<Result<Marker, PictureError>> {
             }
             "--depth" => words
                 .next()
+                .filter(|depth| depth.bytes().all(|b| b.is_ascii_digit()))
                 .and_then(|depth| depth.parse::<u32>().ok())
                 .map(PictureView::Depth),
             "--focus" => words.next().map(|id| PictureView::Focus(id.to_owned())),

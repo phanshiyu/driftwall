@@ -1,6 +1,7 @@
 //! SARIF 2.1.0 rendering for code-scanning integrations.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
@@ -59,6 +60,21 @@ fn sarif(report: &LintReport, baseline: Option<&BaselineOutcome>) -> Result<Stri
     Ok(out)
 }
 
+/// `path` as the path of a URI reference: every byte outside the unreserved set and `/` is
+/// written as `%XX`, so a space, `%`, `#` or `?` in a file name cannot break the URI.
+fn uri_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(char::from(byte));
+        } else {
+            // why: fmt::Write into a String is infallible, so the discarded Result carries no error.
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
 fn result(v: &Violation, suppressed: bool) -> Value {
     let text = v.hint.as_ref().map_or_else(
         || v.message.clone(),
@@ -80,7 +96,7 @@ fn result(v: &Violation, suppressed: bool) -> Value {
             "locations".to_owned(),
             json!([{
                 "physicalLocation": {
-                    "artifactLocation": { "uri": slash_path(&at.file) },
+                    "artifactLocation": { "uri": uri_path(&slash_path(&at.file)) },
                     "region": { "startLine": at.line },
                 }
             }]),
@@ -156,6 +172,25 @@ mod tests {
         let results = &value["runs"][0]["results"];
         assert_eq!(results[1]["properties"], json!({ "testOnly": true }));
         assert!(results[0].get("properties").is_none());
+    }
+
+    #[test]
+    fn a_uri_is_percent_encoded_so_it_is_a_valid_uri_reference() {
+        let report = LintReport {
+            violations: vec![violation(
+                ViolationKind::UnmappedFile,
+                Severity::Error,
+                Some(("src/my dir/50% a#b?\u{e9}.rs", 1)),
+                "m",
+                None,
+            )],
+        };
+        let value = parse(&report);
+        let physical = &value["runs"][0]["results"][0]["locations"][0]["physicalLocation"];
+        assert_eq!(
+            physical["artifactLocation"]["uri"],
+            json!("src/my%20dir/50%25%20a%23b%3F%C3%A9.rs")
+        );
     }
 
     #[test]

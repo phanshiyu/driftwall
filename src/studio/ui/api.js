@@ -57,7 +57,7 @@ export async function call(path, body) {
 
 let epoch = 0;
 
-function adopt(state) {
+export function adopt(state) {
   epoch += 1;
   store.state = state;
   store.model = buildModel(state);

@@ -28,6 +28,9 @@ const EXPLAIN = {
   "forbidden-package": "The node uses a third-party package its package list does not allow.",
 };
 
+/** `from arrow to` of a key: the arrow is `-->`, `-.->` or either with a `|label|`. */
+export const EDGE_KEY = /^(\S+)\s+(-[-.]*>(?:\|[^|]*\|)?)\s+(\S+)/;
+
 const words = (kind) => kind.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /** The plain-language title of a violation kind. */
@@ -39,11 +42,10 @@ const rest = (violation) => {
   return (key.startsWith(`${violation.kind} `) ? key.slice(violation.kind.length + 1) : key).trim();
 };
 
-/** `{ from, to }` of an edge key such as `undeclared-edge a --> b` or `stale-edge a -.-> b`, or null. */
+/** `{ from, to }` of an edge key such as `undeclared-edge a --> b (test)` or `stale-edge a -.-> b`, or null. */
 export function edgeOf(violation) {
-  const parts = rest(violation).split(/\s+/);
-  if (parts.length < 3 || !parts[1].startsWith("-")) return null;
-  return { from: parts[0], to: parts[parts.length - 1] };
+  const m = EDGE_KEY.exec(rest(violation));
+  return m ? { from: m[1], to: m[3] } : null;
 }
 
 const arrow = (from, to) => `${from} → ${to}`;

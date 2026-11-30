@@ -115,7 +115,8 @@ export function attachGestures(el, hooks) {
         const rest = [...fingers.values()][0];
         rest.moved = true;
         pan = { last: { ...rest.at }, speed: { x: 0, y: 0, t: performance.now() } };
-      } else {
+      } else if (fingers.size >= 2) begin();
+      else {
         mode = "idle";
         hooks.done();
       }

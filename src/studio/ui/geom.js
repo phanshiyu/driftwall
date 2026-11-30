@@ -298,7 +298,7 @@ export function levelFor(model, id) {
 
 /** The element a finding is about, as a selection, or null. */
 export function locateViolation(model, state, violation) {
-  const edge = /(\S+) --> (\S+)/.exec(violation.key ?? "");
+  const edge = /(\S+) -[-.]*>(?:\|[^|]*\|)? (\S+)/.exec(violation.key ?? "");
   if (edge && model.decl.has(edge[1]) && model.decl.has(edge[2])) return { kind: "edge", from: edge[1], to: edge[2] };
   const file = violation.at?.file;
   if (file === state.contract_path || file?.endsWith(`/${state.contract_path}`)) {

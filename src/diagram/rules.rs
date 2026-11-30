@@ -56,7 +56,7 @@ pub(super) fn directive(text: &str) -> Option<Directive<'_>> {
         return Some(Directive::Facade(rest.trim()));
     }
     if let Some(rest) = body.strip_prefix("each")
-        && rest.starts_with(char::is_whitespace)
+        && (rest.is_empty() || rest.starts_with(char::is_whitespace))
     {
         return Some(Directive::Each(rest.trim()));
     }
@@ -312,9 +312,13 @@ impl RuleParser {
             if slot.is_some() {
                 return Err(malformed(format!("`{measure}` is given twice")));
             }
+            // why: `parse` accepts a leading `+`, which is not a whole number as written.
             let limit = raw
-                .parse::<usize>()
-                .map_err(|_| malformed(format!("`{raw}` is not a whole number")))?;
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+                .then(|| raw.parse::<usize>().ok())
+                .flatten()
+                .ok_or_else(|| malformed(format!("`{raw}` is not a whole number")))?;
             *slot = Some(limit);
         }
         if let Some(first) = self.budgets.get(&node) {

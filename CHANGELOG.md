@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Studio page: a finding keyed with `(test)`, a symbol, a dotted or a labelled arrow keeps its real ends, so "Allow it" adds the right arrow and the issue links to its arrow; a refused Accept refreshes the whole page state; Accept and Reject send one decision however fast they are tapped; text typed in the source while it is being applied is kept; a third finger lifting no longer ends a pinch; a long id in the phone outline is cut with an ellipsis.
 - `driftwall studio --propose` with a `--timeout` too large for the clock no longer panics: it waits with no end.
 - The studio writes through a symlinked contract instead of replacing the link with a file.
 - `init --suggest` and `init --style feature-slices` no longer fail with a `%% map` error when the feature directories are found in more than one place: each directory gets its own `%% map feature-*:` line.
@@ -15,6 +16,10 @@
 - TypeScript re-exports: a glob finds the names `export declare ..`, destructuring exports (`export const { a, b: c } = o`) and nothing else define, and `export default function d` no longer counts as a named export `d`, so a caller is attributed to the defining file instead of the barrel.
 - Rust: a file of `src/bin`, `tests`, `examples` or `benches` and `build.rs` is a crate root of its own, so `crate::` paths and `mod x;` in it resolve inside that crate, not into the library.
 - Rust: `include_str!(r"..")` and the other embeds with a raw string literal are read like a plain one instead of being dropped.
+- SARIF: a result's `artifactLocation.uri` is percent-encoded, so a file name with a space, `#`, `?` or `%` is a valid URI reference.
+- A bare `%% each` comment is a contract error like any other malformed `%% each` line, not a plain comment.
+- Numbers in a `%% budget` line, a baseline count and a `render` marker depth no longer accept a leading `+`.
+- `render --format svg` no longer writes U+FFFE or U+FFFF from a label, which made the SVG invalid XML.
 
 ## 0.7.0 - 2026-11-30
 

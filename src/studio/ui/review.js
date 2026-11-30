@@ -1,6 +1,6 @@
 // Review mode: the diff between the original contract and the proposal, and the banner.
 
-import { bus, call, store, select, toast } from "./api.js";
+import { adopt, call, store, select, toast } from "./api.js";
 
 export const nodeKey = (id) => `node:${id}`;
 export const containerKey = (id) => `container:${id}`;
@@ -161,14 +161,27 @@ export function renderChanges() {
   return el("div", { className: "changes" }, ...out, ...lint, extra.length ? el("h4", { className: "group-head", textContent: "As the diff reports it" }) : "", ...extra.map((t) => el("code", { className: "change-raw", textContent: t })));
 }
 
-async function decide(kind) {
+/** Sends the user's decision; a refused accept (409) adopts the state it answers with. */
+let deciding = false;
+
+export async function decide(kind) {
+  // why: a second tap while the first is in flight would send a second decision.
+  if (deciding) return;
+  deciding = true;
+  try {
+    await send(kind);
+  } finally {
+    deciding = false;
+  }
+}
+
+async function send(kind) {
   const note = $("review-note").value;
   const body = kind === "accept" ? { base: store.state.version, note } : { note };
   const result = await call(`review/${kind}`, body);
   if (result.ok) return showDone(kind);
   if (result.status === 409 && result.data.state) {
-    store.state = result.data.state;
-    bus.emit("state");
+    adopt(result.data.state);
     toast("the proposal changed; review it again", "warn");
   } else toast(result.data.error ?? "the decision failed", "error");
 }

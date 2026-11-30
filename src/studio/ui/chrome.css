@@ -167,7 +167,7 @@ code { font: 11.5px var(--mono); }
 .tree-row.current { background: var(--accent-soft); }
 .tree-row.added .tree-id { color: var(--ok); }
 .tree-row.changed .tree-id { color: var(--warn); }
-.tree-id { flex: none; font-weight: 500; }
+.tree-id { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .tree-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 12px; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: inline-block; }
 .dot.ok { background: color-mix(in srgb, var(--ok) 70%, transparent); width: 6px; height: 6px; margin: 1px; }

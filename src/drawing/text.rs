@@ -28,10 +28,17 @@ pub fn width(text: &str, size: f64, bold: bool) -> f64 {
     em * size * if bold { BOLD } else { 1.0 }
 }
 
-/// `text` with every control character a space and every run of white space one space.
+/// `text` with every control character, and every character XML 1.0 cannot hold, a space and every
+/// run of white space one space.
 pub fn clean(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}') {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -104,6 +111,13 @@ mod tests {
         assert!((width("i", 10.0, false) - 2.22).abs() < 1e-9);
         assert!((width("é", 10.0, false) - 10.0).abs() < 1e-9);
         assert!(width("ab", 10.0, true) > width("ab", 10.0, false));
+    }
+
+    #[test]
+    fn characters_xml_cannot_hold_become_spaces() {
+        // why: U+FFFE and U+FFFF are not control characters, and no XML 1.0 document can contain them.
+        assert_eq!(clean("a\u{ffff}b\u{fffe}c\u{b}d\u{85}e"), "a b c d e");
+        assert_eq!(wrap("t\u{ffff}", 13.0, false, 200.0), vec!["t".to_owned()]);
     }
 
     #[test]
