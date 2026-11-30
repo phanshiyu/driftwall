@@ -373,3 +373,15 @@ fn bash_and_zsh_files_are_read_like_sh_files() {
     assert_eq!(r.edges("a/x.bash"), [edge(1, "a/y.zsh")]);
     assert_eq!(r.edges("a/y.zsh"), [edge(1, "a/z.sh")]);
 }
+
+#[test]
+fn a_double_dash_ends_the_options_and_is_not_the_path() {
+    assert_eq!(
+        run("source -- helper.sh\n. -- ./sub/deep.sh\nsource -- \"$x\"\n"),
+        [edge(1, "scripts/helper.sh"), edge(2, "scripts/sub/deep.sh")]
+    );
+    assert_eq!(
+        repo(&shared("source -- \"$x\"\n")).skipped("scripts/run.sh"),
+        pairs(&[(1, "\"$x\"")])
+    );
+}

@@ -110,6 +110,15 @@ pub const SHELL: &str = r#"
   name: (command_name (word) @callee)
   .
   argument: (_) @specifier
+  (#not-eq? @specifier "--")
+  (#any-of? @callee "source" "."))
+(command
+  name: (command_name (word) @callee)
+  .
+  argument: (word) @options
+  .
+  argument: (_) @specifier
+  (#eq? @options "--")
   (#any-of? @callee "source" "."))
 "#;
 
@@ -125,7 +134,8 @@ pub const TYPESCRIPT: &str = concat!(
 /// Rust: the argument of every `use` declaration, every scoped path in any position, every
 /// token inside a macro argument list (macro arguments are not parsed into expressions, so the
 /// resolver reassembles `a::b::c` from the tokens), and the string literal of `include_str!`,
-/// `include_bytes!` and `include!`. `mod foo;` is containment and is not matched.
+/// `include_bytes!` and `include!`, and the whole argument list of those macros, which the resolver
+/// skips as dynamic unless it is that one literal. `mod foo;` is containment and is not matched.
 ///
 /// A match is only a candidate. The resolver keeps the outermost path and drops the paths that
 /// are inside a `use` declaration or a visibility modifier, which have their own handling.
@@ -140,5 +150,12 @@ pub const RUST: &str = r#"
     (scoped_identifier name: (identifier) @macro)
   ]
   (token_tree . [(string_literal) (raw_string_literal)] @specifier .)
+  (#any-of? @macro "include_str" "include_bytes" "include"))
+(macro_invocation
+  macro: [
+    (identifier) @macro
+    (scoped_identifier name: (identifier) @macro)
+  ]
+  (token_tree) @specifier
   (#any-of? @macro "include_str" "include_bytes" "include"))
 "#;

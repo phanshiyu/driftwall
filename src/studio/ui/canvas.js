@@ -1,10 +1,10 @@
 // The map: one SVG whose world group is panned and zoomed, redrawn per semantic-zoom level.
 
-import { allSelected, applyEdit, bus, nodeInfo, select, selectMany, store, undo } from "./api.js";
+import { allSelected, applyEdit, bus, nodeInfo, select, selectMany, store, toast, undo } from "./api.js";
 import {
   chooseLevel, deriveId, fitView, flyFrame, LEVEL_PX, levelFor, median, openScale, rectOf, representative, visibleWorld, within, wheelFactor, zoomAbout, zoomLimits,
 } from "./geom.js";
-import { attachGestures } from "./gestures.js";
+import { attachGestures, followDrag } from "./gestures.js";
 import { drawFrame, drawNode, drawTile, measure, svg } from "./items.js";
 import { describeEdge, drawEdge, edgeMembers, edgeShown, markers, sizeMarkers } from "./edges.js";
 import { anchorShifts, arrowState, crossingPlan, curveBetween, edgeKey as arrowKey, placeLabels } from "./layout.js";
@@ -359,8 +359,16 @@ function declutterPills() {
 
 /* ---- view animation ---- */
 
+// why: where the running animation ends, so that quick zoom steps add up; `last` is the view it set
+// why: last, and any other change of the view makes the animation stale.
+let heading = null;
+
+/** The view a zoom step starts from: where the running animation ends, else the view now. */
+const zoomBase = () => (heading && heading.last === view ? heading.target : view);
+
 function animateTo(target, ms = 480) {
   cancelAnimationFrame(animation);
+  heading = { target, last: view };
   const size = box();
   const centre = (v) => ({ x: (size.w / 2 - v.x) / v.k, y: (size.h / 2 - v.y) / v.k });
   const a = { ...view, c: centre(view) };
@@ -373,7 +381,9 @@ function animateTo(target, ms = 480) {
     const k = Math.exp(Math.log(a.k) + (Math.log(target.k) - Math.log(a.k)) * e);
     const cx = a.c.x + (c1.x - a.c.x) * e;
     const cy = a.c.y + (c1.y - a.c.y) * e;
-    applyView({ k, x: size.w / 2 - cx * k, y: size.h / 2 - cy * k });
+    const next = { k, x: size.w / 2 - cx * k, y: size.h / 2 - cy * k };
+    applyView(next);
+    if (heading) heading.last = next;
     if (t < 1) {
       if (now - lastSettle > 180) {
         lastSettle = now;
@@ -499,26 +509,8 @@ const toWorld = (e) => {
   return { x: (e.clientX - b.left - view.x) / view.k, y: (e.clientY - b.top - view.y) / view.k };
 };
 
-/** Follows a pointer drag: `move` for each step, `up` once at the end (with whether it moved). */
-function drag(e, { move, up, threshold = 4 }) {
-  const start = { x: e.clientX, y: e.clientY };
-  let moved = false;
-  try { canvasSvg.setPointerCapture(e.pointerId); } catch {}
-  const onMove = (ev) => {
-    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < threshold) return;
-    moved = true;
-    move?.(ev, start);
-  };
-  const onUp = (ev) => {
-    canvasSvg.removeEventListener("pointermove", onMove);
-    canvasSvg.removeEventListener("pointerup", onUp);
-    canvasSvg.removeEventListener("pointercancel", onUp);
-    up?.(ev, moved, ev.type === "pointerup");
-  };
-  canvasSvg.addEventListener("pointermove", onMove);
-  canvasSvg.addEventListener("pointerup", onUp);
-  canvasSvg.addEventListener("pointercancel", onUp);
-}
+/** Follows a pointer drag: `move` for each step, `up` once at the end (with whether it moved, and false when Esc or a cancel ended it). */
+const drag = (e, hooks) => followDrag(canvasSvg, e, hooks);
 
 const visibleItems = () => layer.recs.filter((r) => !r.edge);
 const itemRect = (id) => rectOf(store.model, id);
@@ -625,8 +617,9 @@ function clickOrBox(e, pick, shift) {
       const y = Math.min(start.y, ev.clientY) - bounds.top;
       rect.style.cssText = `left:${x}px;top:${y}px;width:${Math.abs(ev.clientX - start.x)}px;height:${Math.abs(ev.clientY - start.y)}px`;
     },
-    up(ev, moved) {
+    up(ev, moved, ok) {
       rect.remove();
+      if (!ok) return;
       if (!moved) return select(pick, { toggle: shift });
       const a = toWorld({ clientX: Math.min(e.clientX, ev.clientX), clientY: Math.min(e.clientY, ev.clientY) });
       const b = toWorld({ clientX: Math.max(e.clientX, ev.clientX), clientY: Math.max(e.clientY, ev.clientY) });
@@ -821,10 +814,16 @@ function onWheel(e) {
 
 const taken = () => new Set([...store.model.decl.keys()]);
 
+// why: the id is derived from the state, so a second creation before the first one is answered would
+// why: pick the same id, be refused by the server, and say nothing; it is ignored instead.
+let creating = false;
+
 /** Adds a node under `parent`, selects it and asks for its name; Esc takes it back. */
 async function createNode(parent) {
+  if (creating) return;
+  creating = true;
   const id = deriveId("new node", taken());
-  const r = await applyEdit([{ op: "add_node", id, ...(parent ? { parent } : {}) }], { quiet: true });
+  const r = await applyEdit([{ op: "add_node", id, ...(parent ? { parent } : {}) }], { quiet: true }).finally(() => (creating = false));
   if (!r.ok) return;
   setTool("select");
   select({ kind: "node", id }, { fly: levelFor(store.model, id) > level });
@@ -832,9 +831,13 @@ async function createNode(parent) {
 }
 
 async function createBoundary(members, parent) {
+  // why: a boundary with no node is not drawn, so nothing would show where it is or let it be named.
+  if (!members.length) return toast("Draw the rectangle around the nodes to group", "error");
+  if (creating) return;
+  creating = true;
   const id = deriveId("new boundary", taken());
   const ops = [{ op: "add_boundary", id, ...(parent ? { parent } : {}) }, ...members.map((m) => ({ op: "move_node", id: m, parent: id }))];
-  const r = await applyEdit(ops, { quiet: true });
+  const r = await applyEdit(ops, { quiet: true }).finally(() => (creating = false));
   if (!r.ok) return;
   select({ kind: "container", id });
   setTimeout(() => startRename(id, { fresh: true }), 150);
@@ -993,7 +996,7 @@ export function initCanvas(element) {
   bus.on("zoom-by", (factor) => {
     const size = box();
     const { top, bottom } = insets();
-    go(zoomAbout(view, factor, size.w / 2, top + (size.h - top - bottom) / 2, limits()), true);
+    go(zoomAbout(zoomBase(), factor, size.w / 2, top + (size.h - top - bottom) / 2, limits()), true);
   });
   bus.on("pan-to", ({ x, y }) => {
     const size = box();

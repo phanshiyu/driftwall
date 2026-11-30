@@ -9,7 +9,7 @@ use super::{contract_diff, overview};
 use crate::code::{ImportKind, Ownership, ResolvedImport};
 use crate::contract::{Contract, Edge, EdgeKind};
 use crate::diagram;
-use crate::results::{BlindSpots, LintReport, Overview, Site};
+use crate::results::{BlindSpots, EdgeStatus, LintReport, Overview, Site};
 
 /// Two nodes in each of `ga` and `gb`.
 fn double(arrows: &str) -> Contract {
@@ -137,4 +137,35 @@ fn diff_reports_boundary_edges_by_their_ends() {
     assert!(diff.added_edges.is_empty() && diff.removed_edges.is_empty());
     assert!(!diff.is_empty());
     assert!(contract_diff(old, old).unwrap().is_empty());
+}
+
+#[test]
+fn diff_reports_a_boundary_with_no_nodes_added_or_removed() {
+    let base =
+        "flowchart LR\n  subgraph g[\"g\"]\n    a\n  end\n  subgraph gone[\"Gone\"]\n  end\n";
+    let new = "flowchart LR\n  subgraph g[\"g\"]\n    a\n  end\n  subgraph fresh\n  end\n  subgraph outer\n    subgraph inner\n    end\n  end\n";
+    let d = contract_diff(base, new).unwrap();
+    assert_eq!(d.added_boundaries, ["fresh", "inner", "outer"]);
+    assert_eq!(d.removed_boundaries, ["gone"]);
+    assert!(!d.is_empty());
+    assert!(contract_diff(new, new).unwrap().is_empty());
+    // why: a boundary that gains a node is reported through the node, not as an added boundary.
+    let filled = "flowchart LR\n  subgraph g[\"g\"]\n    a\n  end\n  subgraph gone[\"Gone\"]\n    b\n  end\n";
+    let d = contract_diff(base, filled).unwrap();
+    assert!(d.added_boundaries.is_empty() && d.removed_boundaries.is_empty());
+}
+
+#[test]
+fn a_pair_with_a_node_edge_and_a_winning_boundary_edge_shows_the_winners_status() {
+    let contract = double("  a1 -.-> b1\n  ga --> gb\n");
+    let owned = [("a1/x.ts", "a1"), ("b1/y.ts", "b1")];
+    let imports = [("a1/x.ts", 1, "b1/y.ts", ImportKind::Runtime, false)];
+    let overview = view(&contract, &owned, &imports);
+    let pair = overview
+        .edges
+        .iter()
+        .find(|e| e.from.as_str() == "a1" && e.to.as_str() == "b1")
+        .unwrap();
+    assert_eq!(pair.kind, Some(EdgeKind::Implemented));
+    assert_eq!(pair.status, EdgeStatus::Ok);
 }

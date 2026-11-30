@@ -588,12 +588,14 @@ fn an_embed_and_a_use_of_the_same_file_stay_separate_entries() {
 }
 
 #[test]
-fn other_macros_and_computed_embeds_are_not_embeds() {
+fn other_macros_are_not_embeds_and_a_computed_embed_is_a_dynamic_skip() {
     let got = rs(
         "fn f() {\n    println!(\"data.rs\");\n    format!(\"page.html\");\n    include_str!(concat!(\"a\", \"b\"));\n    my_include!(\"data.rs\");\n}",
     );
     assert_eq!(got.resolved, Vec::new());
-    assert_eq!(got.skipped, Vec::new());
+    let skipped: Vec<(u32, SkipReason)> =
+        got.skipped.iter().map(|s| (s.at.line, s.reason)).collect();
+    assert_eq!(skipped, [(4, SkipReason::DynamicSpecifier)]);
 }
 
 #[test]

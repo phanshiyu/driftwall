@@ -312,7 +312,7 @@ fn check_id(id: &str) -> Result<(), String> {
 
 /// A label the grammar can hold: `["..."]` ends at the first `"`, and a line holds one line.
 fn check_label(label: &str) -> Result<(), String> {
-    if label.is_empty() {
+    if label.trim().is_empty() {
         return Err("an empty label cannot be drawn: remove the label instead".to_owned());
     }
     if label.contains('"') {

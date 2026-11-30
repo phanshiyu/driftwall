@@ -425,7 +425,7 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 11, files 15, lines 1950
+  %% budget cli: fan-out 11, files 15, lines 1975
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 30, lines 12500, interface 10
@@ -442,7 +442,7 @@ flowchart LR
   %% budget rust: fan-out 2, files 24, lines 4300, interface 11
   %% budget shell: fan-out 2, files 8, lines 1100, interface 4
   %% budget studio: fan-out 7, files 14, lines 3500, interface 3
-  %% budget studio-ui: files 28, lines 6200
+  %% budget studio-ui: files 28, lines 6300
   %% budget styles: fan-out 5, files 6, lines 1500, interface 4
   %% budget swift: fan-out 2, files 10, lines 1400, interface 8
   %% budget syntax: files 12, lines 900, interface 30

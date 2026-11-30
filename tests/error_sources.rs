@@ -141,6 +141,7 @@ mod witness {
         Diagram,
         RoundTrip,
         MapUnsupported,
+        MapName,
     );
     witness!(StylesError: Lint, Unknown, Conflict, Io);
     witness!(ReportError: Serialize);
@@ -535,6 +536,7 @@ mod witness {
                 Self::Diagram(diagram_error()),
                 Self::RoundTrip,
                 Self::MapUnsupported { dir: path() },
+                Self::MapName { dir: path() },
             ]
         }
     }

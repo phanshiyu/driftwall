@@ -125,6 +125,76 @@ test("text typed while the source is being applied is kept and applied next", as
   globalThis.clearTimeout = realClear;
 });
 
+test("a name that Mermaid reads as syntax does not become the id of a new node", async () => {
+  const { deriveId, MERMAID_WORDS, MERMAID_HYPHEN_WORDS } = await import("../geom.js");
+  for (const label of ["End", "Class", "Style guide", "end user", "Subgraph", "Flowchart: x"]) {
+    const id = deriveId(label, new Set());
+    assert.ok(id.startsWith("n-"), `${label} -> ${id}`);
+  }
+  assert.equal(deriveId("Ending", new Set()), "ending");
+  assert.equal(deriveId("Click-through", new Set()), "click-through");
+  // why: the lists are kept equal to those of `NodeId::mermaid_rejects` by tests/undrawable.rs.
+  assert.ok(MERMAID_WORDS.includes("class") && MERMAID_HYPHEN_WORDS.includes("end"));
+});
+
+test("a name cut with an ellipsis never ends in half an emoji", async () => {
+  const { ellipsize } = await import("../layout.js");
+  const { fitName } = await import("../geom.js");
+  const units = (text, size) => text.length * size * 0.6;
+  const cut = ellipsize("\u{1F600}".repeat(6), 40, units, 10);
+  assert.ok(cut.cut);
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut.text), JSON.stringify(cut.text));
+  for (let width = 40; width < 140; width += 3) {
+    const name = fitName({ names: ["\u{1F600}".repeat(30)], width, height: 100, k: 1, charWidth: 0.56 });
+    assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(name.text), `${width}: ${JSON.stringify(name.text)}`);
+  }
+});
+
+test("Esc in the middle of a drag ends it as not ok and is not heard by the page", async () => {
+  const { followDrag } = await import("../gestures.js");
+  const fire = (target, type, init = {}) => {
+    const ev = Object.assign(new Event(type, { cancelable: true }), init);
+    target.dispatchEvent(ev);
+    return ev;
+  };
+  for (const cancel of ["Escape", "pointercancel"]) {
+    const surface = new EventTarget();
+    const keys = new EventTarget();
+    let page = 0;
+    const seen = [];
+    followDrag(surface, { clientX: 0, clientY: 0, pointerId: 1 }, { move: () => seen.push("move"), up: (ev, moved, ok) => seen.push(["up", moved, ok]) }, keys);
+    keys.addEventListener("keydown", () => (page += 1));
+    fire(surface, "pointermove", { clientX: 20, clientY: 0 });
+    if (cancel === "Escape") fire(keys, "keydown", { key: "Escape" });
+    else fire(surface, "pointercancel");
+    fire(surface, "pointermove", { clientX: 40, clientY: 0 });
+    fire(surface, "pointerup");
+    assert.deepEqual(seen, ["move", ["up", true, false]], cancel);
+    assert.equal(page, 0, "the page's own Esc handler does not run");
+  }
+  const surface = new EventTarget();
+  const keys = new EventTarget();
+  const seen = [];
+  followDrag(surface, { clientX: 0, clientY: 0, pointerId: 1 }, { up: (ev, moved, ok) => seen.push([moved, ok]) }, keys);
+  fire(keys, "keydown", { key: "a" });
+  fire(surface, "pointerup");
+  assert.deepEqual(seen, [[false, true]]);
+  fire(keys, "keydown", { key: "Escape" });
+  assert.equal(seen.length, 1, "the key listener is gone after the drag");
+});
+
+test("Retry against a restarted server (new token) says so and does not need a state", async () => {
+  const { store, reconnect } = await import("../api.js");
+  const answer = (status, data) => async () => ({ ok: status < 300, status, headers: { get: () => "application/json" }, json: async () => data });
+  store.state = null;
+  globalThis.fetch = answer(403, { error: "bad token" });
+  assert.equal(await reconnect(), "refused");
+  globalThis.fetch = async () => {
+    throw new Error("down");
+  };
+  assert.equal(await reconnect(), "unreachable");
+});
+
 test("a long id in the outline shrinks with an ellipsis instead of pushing the row past the sheet", () => {
   const css = readFileSync(new URL("../chrome.css", import.meta.url), "utf8");
   const rule = /^\.tree-id \{([^}]*)\}/m.exec(css)[1];

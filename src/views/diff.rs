@@ -22,7 +22,43 @@ pub const EMPTY_CONTRACT: &str = "flowchart LR\n";
 pub fn contract_diff(old_src: &str, new_src: &str) -> Result<ContractDiff, ViewsError> {
     let old = diagram::parse(old_src).map_err(|source| ViewsError::OldContract { source })?;
     let new = diagram::parse(new_src).map_err(|source| ViewsError::NewContract { source })?;
-    Ok(diff(&old, &new))
+    let mut found = diff(&old, &new);
+    // why: a boundary with no node is not in the contract, only in the text, so the outline
+    // why: the outline reads the text, so it names it.
+    let ((old_all, old_empty), (new_all, new_empty)) = (boundaries(old_src), boundaries(new_src));
+    found.added_boundaries = new_empty.difference(&old_all).cloned().collect();
+    found.removed_boundaries = old_empty.difference(&new_all).cloned().collect();
+    Ok(found)
+}
+
+/// Every boundary `source` declares, and those of them that hold no node at any depth. A text that
+/// was parsed already always has an outline.
+fn boundaries(source: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let Ok(outline) = diagram::outline(source) else {
+        return (BTreeSet::new(), BTreeSet::new());
+    };
+    let parents: BTreeMap<&str, Option<&str>> = outline
+        .boundaries
+        .iter()
+        .map(|b| (b.id.as_str(), b.parent.as_deref()))
+        .collect();
+    let mut full: BTreeSet<&str> = BTreeSet::new();
+    for node in &outline.nodes {
+        let mut at = node.parent.as_deref();
+        while let Some(id) = at {
+            if !full.insert(id) {
+                break;
+            }
+            at = parents.get(id).copied().flatten();
+        }
+    }
+    let all = parents.keys().map(|id| (*id).to_owned()).collect();
+    let empty = parents
+        .keys()
+        .filter(|id| !full.contains(**id))
+        .map(|id| (*id).to_owned())
+        .collect();
+    (all, empty)
 }
 
 fn diff(old: &Contract, new: &Contract) -> ContractDiff {
@@ -94,6 +130,8 @@ fn diff(old: &Contract, new: &Contract) -> ContractDiff {
             .cloned()
             .collect(),
         boundary_moves: boundary_moves(old, new),
+        added_boundaries: Vec::new(),
+        removed_boundaries: Vec::new(),
         moved: Vec::new(),
     }
 }

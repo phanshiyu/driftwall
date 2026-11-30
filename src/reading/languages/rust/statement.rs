@@ -15,6 +15,9 @@ pub fn anchor(specifier: Node<'_>) -> Node<'_> {
         Some(parent) if matches!(specifier.kind(), "string_literal" | "raw_string_literal") => {
             parent.parent().unwrap_or(specifier)
         }
+        Some(parent) if specifier.kind() == "token_tree" && parent.kind() == "macro_invocation" => {
+            parent
+        }
         _ => specifier,
     }
 }

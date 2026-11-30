@@ -65,8 +65,7 @@ function form(title, fields, ok = "OK", intro = [], danger = false) {
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
-export async function deleteSelection() {
-  const chosen = allSelected();
+export async function deleteSelection(chosen = allSelected()) {
   if (!chosen.length) return;
   const { state, model } = store;
   const nodes = chosen.filter((c) => c.kind === "node").map((c) => c.id);
@@ -74,7 +73,7 @@ export async function deleteSelection() {
   const gone = new Set([...nodes, ...bounds]);
   const edges = chosen.filter((c) => c.kind === "edge" && declaredEdge(c.from, c.to) && !gone.has(c.from) && !gone.has(c.to));
   if (!edges.length && !gone.size) return toast("this arrow merges several edges; zoom in and select one", "warn");
-  const depth = (id) => model.containers.get(id).depth;
+  const depth = (id) => model.containers.get(id)?.depth ?? 0;
   bounds.sort((a, b) => depth(b) - depth(a));
   for (const id of bounds) {
     const occupied = [...model.nodes.values(), ...model.containers.values()].some((c) => c.parent === id && !gone.has(c.id));
@@ -131,13 +130,16 @@ async function connectFrom(id) {
 
 /* ---- context menu ---- */
 
+/** Delete from a menu: what the menu was opened on, unless that is part of the selection, which then goes whole. */
+const deleteTarget = (target) => () => deleteSelection(allSelected().some((c) => c.kind === target.kind && c.id === target.id) ? undefined : [target]);
+
 function items(target) {
   if (target.kind === "node") {
     return [
       ["Rename", () => bus.emit("rename", target.id)],
       ["Rename id…", () => renameId(target.id, "node")],
       ["Connect…", () => connectFrom(target.id)],
-      ["Delete…", () => deleteSelection()],
+      ["Delete…", deleteTarget(target)],
     ];
   }
   if (target.kind === "container") {
@@ -147,7 +149,7 @@ function items(target) {
       ["Add node here…", () => addHere("node", target.id)],
       ["Add boundary here…", () => addHere("boundary", target.id)],
       ["Connect…", () => connectFrom(target.id)],
-      ["Delete…", () => deleteSelection()],
+      ["Delete…", deleteTarget(target)],
     ];
   }
   return [["Add node at the top level…", () => addHere("node", null)], ["Add boundary at the top level…", () => addHere("boundary", null)]];

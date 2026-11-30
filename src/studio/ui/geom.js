@@ -56,6 +56,9 @@ export function labelFit({ text, width, height = Infinity, k, ideal, maxWorld = 
 /** `1 file`, `2 files`: the count with its noun, plural unless it is exactly one. */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** The first `n` UTF-16 units of `text`, without half of a surrogate pair at the end. */
+const cutAt = (text, n) => (n > 0 && n < text.length && /[\ud800-\udbff]/.test(text[n - 1]) ? text.slice(0, n - 1) : text.slice(0, n));
+
 /** The part of a label before its first colon: `cli: args` is `cli`. */
 export const shortName = (label) => (label.includes(":") ? label.slice(0, label.indexOf(":")).trim() : label.trim());
 
@@ -73,12 +76,17 @@ export function fitName({ names, width, height, k, ideal = 14, maxWorld = Infini
   const size = Math.min(Math.max(ideal / k, MIN_NAME_PX / k), maxWorld, height * 0.8);
   if (size * k >= MIN_NAME_PX) {
     const chars = Math.floor((width - 8) / (size * charWidth));
-    if (chars >= 4) return { text: `${last.slice(0, chars - 1)}\u2026`, size, outside: false };
+    if (chars >= 4) return { text: `${cutAt(last, chars - 1)}\u2026`, size, outside: false };
   }
   return { text: last, size: MIN_NAME_PX / k, outside: true };
 }
 
-/** An id from a label: kebab-case, starting with a letter, and not one of `taken`. */
+// why: the ids Mermaid rejects, as `NodeId::mermaid_rejects` lists them (a test keeps the two equal).
+export const MERMAID_WORDS = ["class", "style", "graph", "click", "call", "href", "interpolate"];
+export const MERMAID_HYPHEN_WORDS = ["class", "style", "graph", "interpolate", "end", "subgraph", "flowchart"];
+const rejected = (id) => MERMAID_WORDS.includes(id) || ["end", "subgraph", "flowchart"].includes(id) || MERMAID_HYPHEN_WORDS.some((w) => id.startsWith(`${w}-`));
+
+/** An id from a label: kebab-case, starting with a letter, not a word Mermaid reads as syntax, and not one of `taken`. */
 export function deriveId(label, taken) {
   let id = shortName(label)
     .normalize("NFKD")
@@ -87,7 +95,7 @@ export function deriveId(label, taken) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (!id) id = "item";
-  if (!/^[a-z]/.test(id)) id = `n-${id}`;
+  if (!/^[a-z]/.test(id) || rejected(id)) id = `n-${id}`;
   let unique = id;
   for (let n = 2; taken.has(unique); n += 1) unique = `${id}-${n}`;
   return unique;

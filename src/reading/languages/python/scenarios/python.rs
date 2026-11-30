@@ -183,9 +183,9 @@ fn module_resolves_to_file_or_package() {
 }
 
 #[test]
-fn module_file_beats_package() {
+fn package_beats_module_file() {
     let got = py("import a.b", &["a/b.py", "a/b/__init__.py"]);
-    assert_eq!(targets(&got), ["a/b.py"]);
+    assert_eq!(targets(&got), ["a/b/__init__.py"]);
 }
 
 #[test]
@@ -230,9 +230,9 @@ fn submodule_package_beats_the_module_itself() {
 }
 
 #[test]
-fn submodule_file_beats_submodule_package() {
+fn submodule_package_beats_submodule_file() {
     let got = py("from a import b", &["a/b.py", "a/b/__init__.py"]);
-    assert_eq!(targets(&got), ["a/b.py"]);
+    assert_eq!(targets(&got), ["a/b/__init__.py"]);
 }
 
 #[test]
@@ -310,7 +310,9 @@ fn relative_name_prefers_submodule_then_module_then_package() {
         importer,
         &["pkg/a.py", "pkg/a/__init__.py"],
     );
-    assert_eq!(targets(&no_submodule), ["pkg/a.py"]);
+    assert_eq!(targets(&no_submodule), ["pkg/a/__init__.py"]);
+    let module_only = py_at("from .a import b", importer, &["pkg/a.py"]);
+    assert_eq!(targets(&module_only), ["pkg/a.py"]);
     let package_only = py_at("from .a import b", importer, &["pkg/a/__init__.py"]);
     assert_eq!(targets(&package_only), ["pkg/a/__init__.py"]);
 }
@@ -323,7 +325,7 @@ fn dot_import_prefers_submodule_then_package_init() {
         importer,
         &["pkg/x.py", "pkg/x/__init__.py", "pkg/__init__.py"],
     );
-    assert_eq!(targets(&sub_file), ["pkg/x.py"]);
+    assert_eq!(targets(&sub_file), ["pkg/x/__init__.py"]);
     let sub_package = py_at(
         "from . import x",
         importer,

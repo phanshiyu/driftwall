@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
+use super::label::undrawable_boundary;
 use crate::contract::{
     BoundaryEdge, Contract, Edge, EdgeKind, Endpoint, LayerOrder, Narrowing, NodeId, OpenAccess,
 };
@@ -103,6 +104,8 @@ struct Scene<'a> {
     short_labels: bool,
     /// With `--built`, the nodes that own at least one source file.
     built: Option<&'a BTreeSet<NodeId>>,
+    /// The ids Mermaid cannot parse, each with the safe id the picture writes in its place.
+    aliases: BTreeMap<String, String>,
 }
 
 impl<'a> Scene<'a> {
@@ -124,11 +127,61 @@ impl<'a> Scene<'a> {
                 });
             }
         }
+        // why: the picture must draw, so an id Mermaid rejects is written as `u1`, `u2`, ... in the
+        // why: the order of the ids, skipping any id the contract already uses; the label stays the original.
+        let taken: BTreeSet<&str> = contract
+            .nodes
+            .keys()
+            .map(NodeId::as_str)
+            .chain(chains.keys().map(String::as_str))
+            .collect();
+        let mut aliases = BTreeMap::new();
+        let mut next = 1_u32;
+        let bad_nodes = contract
+            .nodes
+            .keys()
+            .map(NodeId::as_str)
+            .filter(|id| NodeId::mermaid_rejects(id));
+        let bad_boundaries = chains
+            .keys()
+            .map(String::as_str)
+            .filter(|id| undrawable_boundary(id));
+        let mut bad: Vec<&str> = bad_nodes.chain(bad_boundaries).collect();
+        bad.sort_unstable();
+        bad.dedup();
+        for id in bad {
+            let safe = loop {
+                let candidate = format!("u{next}");
+                next += 1;
+                if !taken.contains(candidate.as_str()) {
+                    break candidate;
+                }
+            };
+            aliases.insert(id.to_owned(), safe);
+        }
         Self {
             contract,
             chains,
             short_labels,
             built,
+            aliases,
+        }
+    }
+
+    /// The id as the picture writes it: itself, or its safe stand-in when Mermaid rejects it.
+    fn id(&self, id: &str) -> String {
+        self.aliases
+            .get(id)
+            .map_or_else(|| id.to_owned(), Clone::clone)
+    }
+
+    /// The text of a node or box line: the safe id, and the original as the label when the id was
+    /// replaced and no label was written.
+    fn declare(&self, pad: &str, id: &str, label: Option<&str>) -> String {
+        match (label, self.aliases.get(id)) {
+            (Some(label), _) => format!("{pad}{}[\"{label}\"]", self.id(id)),
+            (None, Some(safe)) => format!("{pad}{safe}[\"{}\"]", sanitize(id)),
+            (None, None) => format!("{pad}{id}"),
         }
     }
 
@@ -277,7 +330,11 @@ impl Level {
     ) {
         let pad = "  ".repeat(depth);
         for (id, inner) in &self.subs {
-            lines.push(format!("{pad}subgraph {id}[\"{}\"]", scene.label(id)));
+            lines.push(format!(
+                "{pad}subgraph {}[\"{}\"]",
+                scene.id(id),
+                scene.label(id)
+            ));
             inner.write(scene, depth + 1, lines, empty);
             lines.push(format!("{pad}end"));
         }
@@ -287,7 +344,11 @@ impl Level {
             if none {
                 empty.insert(id.clone());
             }
-            lines.push(format!("{pad}{id}[\"{}{suffix}\"]", scene.label(id)));
+            lines.push(format!(
+                "{pad}{}[\"{}{suffix}\"]",
+                scene.id(id),
+                scene.label(id)
+            ));
         }
         for id in &self.nodes {
             let node = NodeId::new(id).ok();
@@ -299,14 +360,16 @@ impl Level {
             if unbuilt {
                 empty.insert(id.clone());
                 lines.push(format!(
-                    "{pad}{id}[\"{}{NO_FILES}\"]",
-                    label.map_or_else(|| id.clone(), |label| scene.text(label, id))
+                    "{pad}{}[\"{}{NO_FILES}\"]",
+                    scene.id(id),
+                    label.map_or_else(|| sanitize(id), |label| scene.text(label, id))
                 ));
                 continue;
             }
-            lines.push(label.map_or_else(
-                || format!("{pad}{id}"),
-                |label| format!("{pad}{id}[\"{}\"]", scene.text(label, id)),
+            lines.push(scene.declare(
+                &pad,
+                id,
+                label.map(|label| scene.text(label, id)).as_deref(),
             ));
         }
     }
@@ -383,10 +446,10 @@ pub fn picture(
     lines.extend(
         invisible_links(&scene, view, &joined, &extras)
             .into_iter()
-            .map(|(upper, lower)| format!("  {upper} ~~~ {lower}")),
+            .map(|(upper, lower)| format!("  {} ~~~ {}", scene.id(&upper), scene.id(&lower))),
     );
     if !empty.is_empty() {
-        let ids: Vec<&str> = empty.iter().map(String::as_str).collect();
+        let ids: Vec<String> = empty.iter().map(|id| scene.id(id)).collect();
         lines.push(format!("  classDef {EMPTY_CLASS} stroke-dasharray: 5 5"));
         lines.push(format!("  class {} {EMPTY_CLASS}", ids.join(",")));
     }
@@ -521,13 +584,22 @@ fn arrows(scene: &Scene, view: &PictureView) -> Arrows {
         let arrow = if edge.solid { "-->" } else { "-.->" };
         let label = edge.label.filter(|label| !label.is_empty());
         lines.push(label.map_or_else(
-            || format!("{} {arrow} {}", from.id(), to.id()),
-            |label| format!("{} {arrow}|{label}| {}", from.id(), to.id()),
+            || format!("{} {arrow} {}", scene.id(from.id()), scene.id(to.id())),
+            |label| {
+                format!(
+                    "{} {arrow}|{label}| {}",
+                    scene.id(from.id()),
+                    scene.id(to.id())
+                )
+            },
         ));
         extras.extend(outside(scene, [from, to], view));
     }
     let (open, open_ends) = open_arrows(scene, view);
-    lines.extend(open.iter().map(|(a, b)| format!("{a} ==>|open| {b}")));
+    lines.extend(
+        open.iter()
+            .map(|(a, b)| format!("{} ==>|open| {}", scene.id(a), scene.id(b))),
+    );
     joined.extend(open);
     extras.extend(open_ends);
     Arrows {

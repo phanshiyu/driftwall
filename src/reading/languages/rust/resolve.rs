@@ -62,6 +62,9 @@ pub fn resolve(
     ) {
         return vec![embed(reference.specifier, importer, files)];
     }
+    if reference.node.kind() == "token_tree" {
+        return embed_arguments(reference);
+    }
     let paths = tree::paths(reference.node, reference.source);
     if paths.is_empty() {
         return Vec::new();
@@ -115,6 +118,24 @@ fn package(path: &WrittenPath<'_>, importer: &Path, env: &Env<'_>) -> Option<Res
         name: name.to_owned(),
         kind,
     })
+}
+
+/// The argument list of an `include_str!(..)`, `include_bytes!(..)` or `include!(..)`: nothing
+/// when it is the one literal, which has its own reference, else a path computed at compile time
+/// (`concat!(..)`, `env!(..)`, a macro), which is skipped as dynamic.
+fn embed_arguments(reference: &Reference<'_>) -> Vec<Resolution> {
+    let node = reference.node;
+    let literal = node.named_child_count() == 1
+        && node
+            .named_child(0)
+            .is_some_and(|child| matches!(child.kind(), "string_literal" | "raw_string_literal"));
+    if literal {
+        return Vec::new();
+    }
+    vec![Resolution::SkippedWith {
+        reason: SkipReason::DynamicSpecifier,
+        message: "the path of this `include!` family macro is not a string literal, so the embedded file is not followed".to_owned(),
+    }]
 }
 
 /// An `include_str!("..")`, `include_bytes!("..")` or `include!("..")` of `path`, relative to the

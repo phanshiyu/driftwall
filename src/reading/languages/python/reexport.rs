@@ -63,27 +63,89 @@ fn visit(
     }
 }
 
-/// Records `name = ..` as a local name, and `__all__ = [..]` as the names a glob exports.
+/// Records `name = ..` as a local name, and `__all__ = [..]` as the names a glob exports. The
+/// literal additions `__all__ += [..]`, `__all__.extend([..])` and `__all__.append("x")` join
+/// them; an addition that is not a literal makes the names unknown.
 fn assignment(statement: Node<'_>, source: &str, table: &mut Table) {
-    let Some(assign) = statement
-        .named_child(0)
-        .filter(|n| n.kind() == "assignment")
-    else {
+    let Some(inner) = statement.named_child(0) else {
         return;
     };
-    let Some(left) = assign
-        .child_by_field_name("left")
-        .filter(|left| left.kind() == "identifier")
-        .and_then(|left| left.utf8_text(source.as_bytes()).ok())
-    else {
-        return;
-    };
-    if left == "__all__" {
-        table.all = assign
-            .child_by_field_name("right")
-            .and_then(|right| string_list(right, source));
+    let text = |node: Node<'_>| node.utf8_text(source.as_bytes()).ok();
+    match inner.kind() {
+        "assignment" => {
+            let Some(left) = inner
+                .child_by_field_name("left")
+                .filter(|left| left.kind() == "identifier")
+                .and_then(text)
+            else {
+                return;
+            };
+            if left == "__all__" {
+                table.all = inner
+                    .child_by_field_name("right")
+                    .and_then(|right| string_list(right, source));
+            }
+            table.local.insert(left.to_owned());
+        }
+        "augmented_assignment" => {
+            let is_all = inner
+                .child_by_field_name("left")
+                .and_then(text)
+                .is_some_and(|left| left == "__all__");
+            let plus = inner
+                .child_by_field_name("operator")
+                .and_then(text)
+                .is_some_and(|operator| operator == "+=");
+            if is_all && plus {
+                let added = inner
+                    .child_by_field_name("right")
+                    .and_then(|right| string_list(right, source));
+                extend_all(table, added);
+            }
+        }
+        "call" => {
+            let Some(function) = inner
+                .child_by_field_name("function")
+                .filter(|function| function.kind() == "attribute")
+            else {
+                return;
+            };
+            let on_all = function
+                .child_by_field_name("object")
+                .and_then(text)
+                .is_some_and(|object| object == "__all__");
+            let method = function.child_by_field_name("attribute").and_then(text);
+            let argument = inner
+                .child_by_field_name("arguments")
+                .filter(|arguments| arguments.named_child_count() == 1)
+                .and_then(|arguments| arguments.named_child(0));
+            if !on_all {
+                return;
+            }
+            let added = match (method, argument) {
+                (Some("extend"), Some(list)) => string_list(list, source),
+                (Some("append"), Some(item)) => {
+                    crate::reading::syntax::literal::literal_text(item, source)
+                        .map(|name| BTreeSet::from([name.to_owned()]))
+                }
+                _ => return,
+            };
+            extend_all(table, added);
+        }
+        _ => {}
     }
-    table.local.insert(left.to_owned());
+}
+
+/// Adds `added` to the names `__all__` lists; `None` (not a literal) or an unknown base leaves
+/// the names unknown.
+fn extend_all(table: &mut Table, added: Option<BTreeSet<String>>) {
+    table.all = match (table.all.take(), added) {
+        (Some(mut all), Some(added)) => {
+            all.extend(added);
+            Some(all)
+        }
+        _ => None,
+    };
 }
 
 /// The strings of a list or tuple of plain string literals, `None` for anything else.
@@ -153,10 +215,23 @@ fn reexport(
         let Resolution::Resolved { target, symbols } = resolution else {
             continue;
         };
-        if symbols.contains(&Symbol::Name((*original).to_owned())) {
-            table
-                .names
-                .insert((*exported).to_owned(), (target, (*original).to_owned()));
+        let item = symbols.contains(&Symbol::Name((*original).to_owned()));
+        let origin = item.then(|| (target.clone(), (*original).to_owned()));
+        let seen = table
+            .names
+            .get(*exported)
+            .map(|known| Some(known) != origin.as_ref());
+        let module_seen = table
+            .modules
+            .get(*exported)
+            .map(|known| item || *known != target);
+        if seen.or(module_seen) == Some(true) {
+            // why: one name re-exported from two places (a `try`/`except ImportError` fallback) cannot say which it is, so neither is followed.
+            table.names.remove(*exported);
+            table.modules.remove(*exported);
+            table.local.insert((*exported).to_owned());
+        } else if let Some(origin) = origin {
+            table.names.insert((*exported).to_owned(), origin);
         } else {
             // why: a name that is a submodule resolves with no symbol and is a module binding, which a path through it continues in.
             table.modules.insert((*exported).to_owned(), target);

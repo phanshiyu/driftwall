@@ -1,6 +1,6 @@
 // The page: boots the panes, the bars, the keyboard and the poll of the server.
 
-import { allSelected, bus, call, loadState, parseSel, poll, redo, select, selectionExists, store, toast, undo } from "./api.js";
+import { allSelected, bus, call, loadState, parseSel, poll, reconnect, redo, select, selectionExists, store, toast, undo } from "./api.js";
 import * as canvas from "./canvas.js";
 import { healthSummary } from "./fixes.js";
 import { icon } from "./icons.js";
@@ -181,8 +181,8 @@ function renderChrome() {
 }
 
 function renderProblemBanner() {
+  if (store.down || !store.state) return;
   const { parse_error: parse, scan_error: scan } = store.state;
-  if (store.down) return;
   const banner = $("banner");
   banner.hidden = !(parse || scan);
   document.body.classList.toggle("has-banner", !banner.hidden);
@@ -202,7 +202,12 @@ function showDown(down) {
   document.body.classList.toggle("server-down", down);
   if (!down) return renderProblemBanner();
   const retry = h("button", { type: "button", className: "banner-btn", textContent: "Retry" });
-  retry.addEventListener("click", () => poll().then(() => showDown(false), () => toast("still not reachable", "error")));
+  retry.addEventListener("click", async () => {
+    const found = await reconnect().catch(() => "unreachable");
+    if (found === "ok") showDown(false);
+    else if (found === "reload") location.reload();
+    else toast(found === "refused" ? "the studio restarted: open its new address" : "still not reachable", "error");
+  });
   banner.hidden = false;
   banner.className = "banner bad";
   document.body.classList.add("has-banner");

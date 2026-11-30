@@ -86,6 +86,20 @@ export async function poll() {
   }
 }
 
+/**
+ * What "Retry" on the stopped banner finds: `"unreachable"` (nothing answers), `"refused"` (a
+ * server answers but not to this page's token: it restarted, and the page needs its new address),
+ * `"reload"` (the page never loaded a state and the server now gives one) or `"ok"`.
+ */
+export async function reconnect() {
+  const version = await call("version");
+  if (version.status === 0) return "unreachable";
+  if (!version.ok) return "refused";
+  if (!store.state) return (await loadState()) ? "reload" : "unreachable";
+  await poll();
+  return "ok";
+}
+
 /** `/api/node/<id>` for the state now, kept per version. */
 export async function nodeInfo(id) {
   const key = `${store.state.version}:${id}`;

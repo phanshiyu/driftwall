@@ -71,3 +71,41 @@ fn init_never_writes_an_id_mermaid_cannot_parse() {
     let contract = std::fs::read_to_string(dir.path().join("architecture.mmd")).unwrap();
     assert!(contract.contains("src-class"), "{contract}");
 }
+
+// why: clippy's allow-*-in-tests covers only cfg(test) code, and this helper is not a #[test] fn.
+#[cfg(test)]
+mod lists {
+    /// The lowercase words of the array `name` in `source`, in order.
+    pub fn words(source: &str, name: &str) -> Vec<String> {
+        let after = source.split_once(name).unwrap().1;
+        let list = after
+            .split_once("= [")
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0;
+        list.split(',')
+            .filter_map(|part| part.trim().strip_prefix('"')?.strip_suffix('"'))
+            .filter(|word| word.chars().all(|c| c.is_ascii_lowercase()))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+use lists::words;
+
+#[test]
+fn the_studio_page_derives_no_id_mermaid_rejects_by_the_same_lists() {
+    // why: read at run time, not imported, so the page and the contract stay separate modules.
+    let root = env!("CARGO_MANIFEST_DIR");
+    let rust = std::fs::read_to_string(format!("{root}/src/contract/drawable.rs")).unwrap();
+    let page = std::fs::read_to_string(format!("{root}/src/studio/ui/geom.js")).unwrap();
+    assert_eq!(
+        words(&page, "MERMAID_WORDS"),
+        words(&rust, "const KEYWORDS")
+    );
+    assert_eq!(
+        words(&page, "MERMAID_HYPHEN_WORDS"),
+        words(&rust, "const HYPHEN_KEYWORDS")
+    );
+}

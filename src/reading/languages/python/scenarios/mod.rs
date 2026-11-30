@@ -6,5 +6,6 @@ use crate::reading::imports::scenarios::fixtures;
 use crate::reading::imports::*;
 
 mod python;
+mod python_packages;
 mod python_roots;
 mod python_symbols;

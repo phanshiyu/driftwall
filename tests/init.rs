@@ -873,3 +873,56 @@ fn this_repository_baselines_clean_without_its_contract() {
         "init must rediscover the modules of the hand-written contract: src/lib.rs and src/reading/mod.rs only declare modules, so they are folded"
     );
 }
+
+#[test]
+fn an_alias_to_a_build_output_in_another_node_is_an_edge_of_the_baseline() {
+    for extra in [&[][..], &["--map"][..]] {
+        let dir = repo(&[
+            (
+                "vite.config.ts",
+                "export default { resolve: { alias: { 'wasm-pkg': './engine/wasm/pkg' } } };\n",
+            ),
+            (
+                "src/main.ts",
+                "import init from 'wasm-pkg';\nexport const m = init;\n",
+            ),
+            ("engine/wasm/glue.ts", "export const glue = 1;\n"),
+        ]);
+        let output = run_on("init", dir.path(), extra);
+        assert_eq!(code(&output), 0, "{}", stderr(&output));
+        let lint = run_on("lint", dir.path(), &["--strict"]);
+        assert_eq!(
+            (code(&lint), stdout(&lint)),
+            (
+                0,
+                "driftwall: clean\nnote: 1 skipped reference; see driftwall brief\n".to_owned()
+            ),
+            "{extra:?}: {}",
+            read(&dir, "architecture.mmd")
+        );
+        assert_eq!(edge_pairs(&dir).len(), 1, "{extra:?}");
+    }
+}
+
+#[test]
+fn map_refuses_a_directory_name_a_glob_cannot_express_before_writing() {
+    for name in ["a,b", "a[1]", "a{b}", "a*b", "a?b"] {
+        let main = format!("{name}/m.ts");
+        let dir = repo(&[
+            (
+                main.as_str(),
+                "import { u } from '../lib/u';\nexport const m = u;\n",
+            ),
+            ("lib/u.ts", "export const u = 1;\n"),
+        ]);
+        let before = snapshot(dir.path());
+        let output = run_on("init", dir.path(), &["--map"]);
+        assert_eq!(code(&output), 2, "{name}: {}", stderr(&output));
+        let message = stderr(&output);
+        assert!(
+            message.contains(&format!("`{name}`")) && message.contains("run without `--map`"),
+            "{name}: {message}"
+        );
+        assert_eq!(snapshot(dir.path()), before, "{name}");
+    }
+}

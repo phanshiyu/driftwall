@@ -126,6 +126,12 @@ pub enum InitError {
         /// The directory of the tag.
         dir: PathBuf,
     },
+    /// A directory name no `%% map` glob can express.
+    #[error("the directory `{}` has a name a `%% map` glob cannot express (`\\ [ ] {{ }} * ? ,`, or a leading `!` or space): run without `--map`", dir.display())]
+    MapName {
+        /// The directory of the tag.
+        dir: PathBuf,
+    },
     /// The rendered contract does not parse.
     #[error("generated contract is invalid")]
     Diagram(#[from] DiagramError),

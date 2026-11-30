@@ -229,6 +229,16 @@ mod tests {
     }
 
     #[test]
+    fn one_line_importing_two_files_is_two_sites() {
+        let found = observed_edges(
+            &contract(&["a", "b"], &[]),
+            &ownership(&[("a/x.ts", "a"), ("b/y.ts", "b"), ("b/w.ts", "b")], &[]),
+            &imports(&[("a/x.ts", 1, "b/y.ts"), ("a/x.ts", 1, "b/w.ts")]),
+        );
+        assert_eq!(found[&edge("a", "b")].len(), 2);
+    }
+
+    #[test]
     fn declared_kind_does_not_matter() {
         let found = observed_edges(
             &contract(&["a", "b"], &[("a", "b", EdgeKind::Planned)]),

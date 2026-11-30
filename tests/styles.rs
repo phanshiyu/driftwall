@@ -379,6 +379,19 @@ fn style_and_suggest_conflict_with_each_other_and_with_the_init_options() {
 }
 
 #[test]
+fn format_without_suggest_is_a_usage_error() {
+    let dir = repo(&hexagonal());
+    let output = run_on(
+        "init",
+        dir.path(),
+        &["--style", "layered", "--format", "json"],
+    );
+    assert_eq!(code(&output), 2);
+    assert!(stderr(&output).contains("--suggest"), "{}", stderr(&output));
+    assert!(!dir.path().join("architecture.mmd").exists());
+}
+
+#[test]
 fn suggest_writes_nothing_and_prints_the_ranking() {
     let dir = repo(&hexagonal());
     let before: Vec<_> = fs::read_dir(dir.path())

@@ -59,6 +59,8 @@ enum Block {
 
 /// The module declared by the `go.mod` text of the directory `dir`.
 fn parse(text: &str, dir: &Path) -> Option<GoModule> {
+    // why: a `go.mod` saved with a byte order mark declares the same module.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut module = GoModule {
         root: dir.to_path_buf(),
         ..GoModule::default()

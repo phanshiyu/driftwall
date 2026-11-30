@@ -590,6 +590,12 @@ fn ownership_findings(
             found.hint = Some(format!(
                 "draw a `{child}` subgraph inside `{boundary}`, or ask the user to approve adding it"
             ));
+        } else if !contract.maps.is_empty() {
+            let dir = file.parent().map(path_key).unwrap_or_default();
+            let dir = if dir.is_empty() { ".".to_owned() } else { dir };
+            found.hint = Some(format!(
+                "add a `%% map <node>: {dir}/` line to the contract for this directory, or an ignore rule in `.driftwallignore`"
+            ));
         }
         violations.push(found);
     }

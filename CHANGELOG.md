@@ -6,6 +6,13 @@
 
 ### Fixed
 
+- Python: `from . import sub` of a namespace directory is no longer an `unresolved-import`; a package directory beats a module file of the same name, as in CPython; `__all__ += [..]`, `.extend([..])` and `.append("x")` with literals extend `__all__`; a name re-exported by two `from .x import n` statements is followed to neither.
+- Shell: `source -- ./b.sh` and `. -- ./b.sh` read `--` as the end of options, not as the path.
+- Rust: `include_str!`, `include_bytes!` and `include!` with a computed path are a skipped reference (`dynamic-specifier`), not silent.
+- Go: a `go.mod` that starts with a byte order mark still declares its module.
+- `where src/a/../b/x.ts` reduces the path lexically instead of refusing it; a path that leaves the root is still refused.
+- `init` draws the edge of a Vite alias to a build output that has no file (as `lint` counts it), so `lint` right after `init` is clean for an app that aliases a sibling package's ignored build output.
+- `init --map` refuses a directory name a `%% map` glob cannot express (`,`, `[`, `]`, `{`, `}`, `*`, `?`) with a message naming the directory, before writing anything.
 - Studio page: a finding keyed with `(test)`, a symbol, a dotted or a labelled arrow keeps its real ends, so "Allow it" adds the right arrow and the issue links to its arrow; a refused Accept refreshes the whole page state; Accept and Reject send one decision however fast they are tapped; text typed in the source while it is being applied is kept; a third finger lifting no longer ends a pinch; a long id in the phone outline is cut with an ellipsis.
 - `driftwall studio --propose` with a `--timeout` too large for the clock no longer panics: it waits with no end.
 - The studio writes through a symlinked contract instead of replacing the link with a file.
@@ -20,6 +27,14 @@
 - A bare `%% each` comment is a contract error like any other malformed `%% each` line, not a plain comment.
 - Numbers in a `%% budget` line, a baseline count and a `render` marker depth no longer accept a leading `+`.
 - `render --format svg` no longer writes U+FFFE or U+FFFF from a label, which made the SVG invalid XML.
+- `lint`: an `unmapped-file` hint in a contract with `%% map` lines suggests a `%% map` line for the file's directory, not a `.arch` tag.
+- `brief` and `neighbors`: a pair with a node edge and a winning boundary edge shows the winner's status with its kind; one line importing two files counts two imports, as `lint` does.
+- `render --update` and `--check` accept a byte order mark before a marker on line 1, and a marker in an indented code block is code, not a marker.
+- The picture of a contract draws an id Mermaid cannot parse (`class`, `end-user`, `a--b`) under a safe id (`u1`, ...) with the original as its label.
+- `diff` (and the review change list) reports a boundary with no nodes that is added or removed.
+- `init --style X --format json` is a usage error: `--format` needs `--suggest`.
+- The editor refuses a label of only whitespace like an empty one.
+- Studio page: Retry on "Studio stopped" against a restarted server says so, with no page error; Esc cancels a drag (node, arrow, boundary, box selection); quick zoom steps add up; a rectangle with no node inside no longer writes an empty boundary and breaks the inspector; a refused description save keeps the field live; the menu's Delete acts on what the menu was opened on; a name cut with an ellipsis no longer ends in half an emoji; a new node named `End` or `Class` gets a safe id.
 
 ## 0.7.0 - 2026-11-30
 

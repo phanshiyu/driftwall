@@ -37,18 +37,23 @@ pub struct Site {
     /// nor an asset. Not serialized: the edge says whether any of its sites does.
     #[serde(skip)]
     pub module: bool,
+    /// The file the import resolves to: two imports on one line of two files are two sites, as
+    /// `lint` makes one finding per target. Not serialized.
+    #[serde(skip)]
+    pub target: PathBuf,
 }
 
 impl Site {
     /// A plain runtime import at `at` that is not test code and uses a named symbol.
     #[must_use]
-    pub const fn plain(at: Location) -> Self {
+    pub fn plain(at: Location) -> Self {
         Self {
             at,
             kind: ImportKind::Runtime,
             test_only: false,
             via: None,
             module: false,
+            target: PathBuf::new(),
         }
     }
 
@@ -63,6 +68,7 @@ impl Site {
             via: import.via,
             module: names_nothing
                 && matches!(import.kind, ImportKind::Runtime | ImportKind::TypeOnly),
+            target: import.target.clone(),
         }
     }
 }

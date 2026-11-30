@@ -8,7 +8,7 @@ use super::existing::Existing;
 use super::ids;
 use super::layout::{Draft, Owner, label_of};
 use super::units::{Unit, python_units};
-use crate::code::{DirTag, Language, Scope, Tag};
+use crate::code::{DirTag, Language, Scope, SkipReason, Tag};
 use crate::contract::{Contract, Edge, EdgeKind, NodeId, NodeInfo};
 use crate::ownership::owner_in;
 use crate::reading::imports::FileImports;
@@ -149,7 +149,9 @@ pub fn plan(
             owners.insert(asset.clone(), owner);
         }
     }
-    add_edges(&mut contract, imports, &owners);
+    add_edges(&mut contract, imports, &owners, |path| {
+        owner_in(&all_tags, path)
+    });
     InitPlan {
         contract,
         tags,
@@ -231,6 +233,7 @@ fn add_edges(
     contract: &mut Contract,
     imports: &BTreeMap<PathBuf, FileImports>,
     owners: &BTreeMap<PathBuf, NodeId>,
+    build_output_owner: impl Fn(&Path) -> Option<NodeId>,
 ) {
     let declared = |id: &&NodeId| contract.nodes.contains_key(*id);
     let mut found = BTreeSet::new();
@@ -249,6 +252,24 @@ fn add_edges(
                     to: to.clone(),
                 };
                 if !import.test_only {
+                    production.insert(edge.clone());
+                }
+                found.insert(edge);
+            }
+        }
+        // why: `lint` counts an alias to a build output with no file as a dependency on the node that owns its directory, so the baseline must draw it.
+        for reference in &file_imports.skipped {
+            let to = (reference.reason == SkipReason::AliasTargetMissing)
+                .then_some(reference.target.as_deref())
+                .flatten()
+                .and_then(&build_output_owner)
+                .filter(|id| contract.nodes.contains_key(id));
+            if let Some(to) = to.filter(|to| to != from) {
+                let edge = Edge {
+                    from: from.clone(),
+                    to: to.clone(),
+                };
+                if !reference.test_only {
                     production.insert(edge.clone());
                 }
                 found.insert(edge);

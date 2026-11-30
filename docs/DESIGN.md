@@ -1800,10 +1800,18 @@ a `lib` configured in `services/api/pyproject.toml` means `services/api/lib` for
 A module `m` with imported names `n` (none for `import m`, and for `from m import *`) resolves under
 one root to the first of these files that exists, `<root>/` being omitted for the repository root:
 
-1. for each name, in the order written, and independently: the submodule `<m>/<n>.py`, then the
-   package `<m>/<n>/__init__.py`;
-2. the module `<m>.py`, then the package `<m>/__init__.py`. With names this is the file the names
+1. for each name, in the order written, and independently: the package `<m>/<n>/__init__.py`,
+   then the submodule `<m>/<n>.py`;
+2. the package `<m>/__init__.py`, then the module `<m>.py`. With names this is the file the names
    are found in. `from . import x` has the package `__init__.py` as its module.
+
+The package comes before the module file of the same name, as in CPython's finder (`a/b.py` and
+`a/b/__init__.py` both present: `import a.b` is `a/b/__init__.py`).
+
+A relative import that none of these answers (`from . import sub`, `from .sub import x`) and whose
+directory exists with Python below it but no `__init__.py` names a namespace package, which Python 3
+imports: it is ignored, as the absolute form of a namespace directory is, and not an
+`unresolved-import`.
 
 The first root with a hit decides, so a name that is a submodule under one root and a plain name
 inside another module under an earlier root resolves under the earlier. An import of the importing
@@ -2024,7 +2032,7 @@ group. Every import is `runtime`.
 It is read line by line, not with a grammar: the `module` line (its path may be quoted, and `//`
 starts a comment), the `require` lines (the single form and the `( .. )` block) and the `replace`
 lines (both forms) whose right side is a local directory, `./dir` or `../dir`. The root of a module is
-the directory of its `go.mod`. A `go.mod` with no `module` line declares nothing. `go.work` is not
+the directory of its `go.mod`. A `go.mod` with no `module` line declares nothing. A leading UTF-8 byte order mark is not part of the file. `go.work` is not
 read: every `go.mod` is found anyway.
 
 **Resolution of an import path `P`**, in this order:
@@ -2067,7 +2075,8 @@ A Shell file is read with the bash grammar; zsh and dash scripts are read the sa
 **Commands.** `source X` and `. X`: a command whose name is exactly `source` or exactly `.` (so
 `./x.sh` and `bash x.sh` are not imports), found anywhere in the file, in functions, conditionals and
 loops, but not in comments, strings or here-documents. Only the first argument is the path, later
-ones are ignored. The import is located at the line where the command starts, has kind `runtime`
+ones are ignored. A first argument `--` ends the options and is not the path: the next argument is
+(`source -- ./b.sh`). The import is located at the line where the command starts, has kind `runtime`
 and uses no symbol. The path has a value, or the reference is skipped as `dynamic-specifier`. The
 specifier of a skipped or unresolved path is the text of the argument as written, quotes included.
 
@@ -2322,8 +2331,12 @@ language's section, then each name it uses is followed.
 - **Python.** The re-exports of an `__init__.py` are its `from .x import Y`, `from .x import Y as
   W` and `from .x import *` statements (relative or absolute). Only `__init__.py` is read: another
   module that imports a name is not a facade. When a star source defines `__all__` as a list or
-  tuple of string literals, that list is the names it can export through a glob; otherwise they are
-  its public names (no leading underscore). A name that is a submodule is a module binding, not
+  tuple of string literals, that list is the names it can export through a glob, together with the
+  literals added by `__all__ += [..]` (or a tuple), `__all__.extend([..])` and `__all__.append("x")`
+  (an addition that is not a literal makes the names unknown); otherwise they are
+  its public names (no leading underscore). A name that two `from .x import n` statements re-export
+  from different files (a `try`/`except ImportError` fallback) is ambiguous and, as a name bound
+  twice in Rust, is followed to neither: the site stays on the `__init__.py`. A name that is a submodule is a module binding, not
   an item: `from app.a import impl` in `app/c/__init__.py`, with `app/a/impl.py`, re-exports a
   module, and `from app.c import impl` is attributed to `app/a/impl.py`, using the module as a
   whole, like the Rust module re-export above.
@@ -2456,7 +2469,8 @@ all `test_only`, is annotated after its import count, `a --> b (3 imports) (type
 annotation per such property (order `type-only`, `embed`, `asset`, `test-only`, `alias-to-build-output`). When a property
 holds for some sites only, the count is followed by one count per property that occurs, in the same
 order: `a --> b (12 imports, 3 type-only, 2 test-only)`. An edge whose sites are all plain runtime
-imports shows only `(N imports)`. In JSON every site carries `kind` and `test_only`.
+imports shows only `(N imports)`. One import is one site per distinct target: a line that imports two
+files counts twice, as `lint` makes one finding per target. In JSON every site carries `kind` and `test_only`.
 A site that is an alias to a build output (see "Vite aliases") also carries `via`.
 
 Duplicates merge on (location, target) only when their kind and `test_only` agree. Imports that
@@ -2495,6 +2509,10 @@ import. Only a target that is neither a known source file nor an owned asset sta
 reference with reason `embed-non-source`: a missing file, a path that leaves the repository, and a
 repository file no `.arch` tag covers (`architecture.mmd` at a root with no tag), which therefore
 never creates an owner, an edge or an `undeclared-owner` record, in a fresh `init` or anywhere.
+
+An argument that is not one string literal (`include_str!(concat!(env!("OUT_DIR"), "/x"))`, a
+macro call) is skipped as `dynamic-specifier`, with a message, located at the macro: the file it
+names is computed at compile time, so the reference stays visible as a blind spot.
 
 ### Package uses
 
@@ -2713,7 +2731,7 @@ module and no symbol and adds nothing to `uses:`.
 
 | Kind | Severity | When |
 | --- | --- | --- |
-| `unmapped-file` | error | source file has no inherited `.arch` tag (no matching `%% map` glob, with a map) |
+| `unmapped-file` | error | source file has no inherited `.arch` tag (no matching `%% map` glob, with a map); with a map its hint suggests a `%% map <node>: <dir>/` line for the file's directory, since `.arch` files are not read there |
 | `unknown-node` | error | `.arch` names a node the diagram does not declare |
 | `undeclared-edge` | error | code imports across nodes and the diagram has no such edge (an `%% order open` chain allows the downward ones it has not narrowed, see "Open order") |
 | `denied-edge` | error | code imports a pair that a `%% deny` line forbids, see "Denial" |
@@ -3159,7 +3177,10 @@ result with the same `--contract` reports the same findings: every tag `init` wo
 every existing `.arch` tag (which would stop being read), becomes map lines, sorted by directory.
 A directory tag `node: <id>` at `d` is `%% map <id>: d/`, with `scope: here` it is `d/*`, and at
 the root `./` and `*`; a `node: <prefix>*` tag is `%% map <prefix>*: d/`. A `node: *` tag with
-`scope: here` has no map form and is a tool error. The contract is checked to round-trip as without
+`scope: here` has no map form and is a tool error. So is a tagged directory whose name a glob cannot
+express (`,`, `[`, `]`, `{`, `}`, `\`, a leading `!` or space) or would match other names (`*`, `?`): exit `2`,
+"the directory `<dir>` has a name a `%% map` glob cannot express .., run without `--map`", checked
+before anything is written. The contract is checked to round-trip as without
 `--map`, existing `.arch` files stay (they are then reported by `ignored-tag-files`), and only the
 contract is a conflict without `--force`. The contract is presented as without `--map` (boundaries,
 labels, order, cycles), with the `%% map` lines last.
@@ -3170,7 +3191,9 @@ labels, order, cycles), with the `%% map` lines last.
   owner the tags give it, the existing ones and the ones `init` writes, and an import of an asset
   owned by another declared node is an edge. The same holds for an excluded file (see "Excluded
   files"), which imports resolve to too. An asset or excluded file no tag covers adds no edge,
-  exactly as in `lint`. **Fresh-baseline invariant:** an asset, or an excluded file that some import
+  exactly as in `lint`. A Vite alias to a build output with no file (see "Vite aliases") whose target
+  lies in a directory another node owns is an edge too, as `lint` counts it.
+  **Fresh-baseline invariant:** an asset, or an excluded file that some import
   resolves to, whose owner a tag gives it is owned by a declared node: when the owner is a name only
   such a file derives under a `node: *` tag (`app.css` beside `App.svelte`, `index.css`, a directory
   of fonts, a generated `route-table.ts` beside `bus.ts`), `init` declares it as a node of its own,
@@ -3344,7 +3367,7 @@ driftwall studio [PATH] [--contract FILE] [--port N] [--no-open] [--propose FILE
 (`file`, `line`), `message`, `hint`. A violation with a baseline key also carries `key`, `<kind> <key>`, see "Grouped findings".
 
 A finding at an import site written in test code (`test_only`, see "Import kind") says so: `undeclared-edge`,
-`private-symbol`, `upward-edge` and `denied-edge` carry the mark; no other kind does. The text puts `(test code)` after the kind, `src/a.test.ts:3: error[undeclared-edge]
+`private-symbol`, `upward-edge`, `denied-edge` and `isolation-breach` carry the mark; no other kind does. The text puts `(test code)` after the kind, `src/a.test.ts:3: error[undeclared-edge]
 (test code): ...`, so `file:line:` stays the start of the line. The JSON violation has `"test_only": true`,
 the key being absent on any other finding, so existing consumers see no change. A SARIF result has
 `"properties": {"testOnly": true}`, also only then. A result's `artifactLocation.uri` is the path with
@@ -3365,7 +3388,10 @@ the comment `%% generated by driftwall render <args> from <contract file name>; 
 `<args>` empty, or `--depth N` or `--focus B`, then `--short-labels`, then `--built`, each as given,
 and the file name without its directory. Boundary labels are the ones the contract writes (the id when it wrote
 none), node labels too. Everything is sorted by id, so equal contracts give byte-identical output
-whatever order they declare things in.
+whatever order they declare things in. An id Mermaid cannot parse (`class`, `end-user`, `a--b`, see
+"Contract format") is written in the picture as `u1`, `u2`, ... (in the order of the ids, skipping
+an id the contract uses), with the original as its label unless the contract wrote one; the
+contract and every other output keep the original.
 
 - Direction. The picture is `flowchart TB` when the contract has at least one `%% order` line, open
   or plain, and `flowchart LR` otherwise. Mermaid ranks by edges, so a stack of layers with arrows
@@ -3468,8 +3494,10 @@ Keeping a copy in Markdown. A block is a line `<!-- driftwall render [--depth N 
 [--short-labels] [--built] -->`, the flags in any order and each at most once, any lines, then `<!-- driftwall render end -->`, each alone on its line.
 
 - A marker inside a fenced code block of `FILE.md` (a fence of three or more backticks or tildes,
-  closed by one of the same character at least as long) is documentation of the syntax and is not a
-  block: it is neither rewritten nor checked. The inside of a real block is not scanned for fences,
+  closed by one of the same character at least as long) or of an indented code block (a line of
+  four spaces or a tab, at the top of the file, after a blank line or after another indented code
+  line) is documentation of the syntax and is not a block: it is neither rewritten nor checked. A
+  byte order mark before a marker on line 1 is accepted and kept. The inside of a real block is not scanned for fences,
   since it holds the picture's own.
 - `driftwall render --update FILE.md` replaces the inside of each block with a `` ```mermaid ``
   fence holding the picture made with that block's own arguments, and leaves every other byte of the
@@ -3636,7 +3664,8 @@ agents and for code scanning, which needs a result per line.
   in the JSON or SARIF changes.
 
 `where <FILE>` says what a path is and who owns it. The path must exist (inside `--root`, default
-`.`): a missing one is a tool error, exit `2`, `no such file: <path>`. `--contract` is accepted like
+`.`): a missing one is a tool error, exit `2`, `no such file: <path>`. The path is reduced
+lexically first (`src/a/../b/b.ts` is `src/b/b.ts`); one that leaves the root is refused. `--contract` is accepted like
 everywhere else and must name a readable, valid contract when given; `where` reads nothing else from
 it, and scans the repository only for the package uses of a source file (below). The text is `<file>: <answer>`, one of
 
@@ -3937,9 +3966,13 @@ dark override.
   beside the selection; a pin docks it as a column. Fit uses the whole canvas; the drawing moves down clear of the toolbar only when there is slack.
 - **Tools.** Double-click empty canvas, or click with the Node tool, adds a node there, inside the
   boundary under the pointer, with an inline editor: typing the label derives the id (kebab-case,
-  made unique), Enter commits, Esc takes the node back. The Boundary tool drags a rectangle; the
+  made unique, and prefixed `n-` when it would be an id Mermaid cannot parse, such as `end` or
+  `class`), Enter commits, Esc takes the node back. The Boundary tool drags a rectangle; the
   nodes inside become its members (`add_boundary` and the `move_node`s are one request) and its
-  label is edited inline. The Arrow tool, or the handle on a node's edge, rubber-bands to a target
+  label is edited inline; a rectangle with no node inside adds nothing and says so, since a boundary
+  with no node is not drawn. Esc during any drag (a node, an arrow, a boundary rectangle, a box
+  selection) cancels it and changes nothing. Zoom steps (`+`, the buttons) add up when pressed
+  faster than the animation: each starts from where the running one ends. The Arrow tool, or the handle on a node's edge, rubber-bands to a target
   that snaps (within 32 px) and glows; releasing adds the edge. Dragging a node onto another
   boundary moves it (`move_node`), the boundary glows while dragging, and a drop in its own boundary
   snaps back, since the layout is automatic. Shift-click or a rubber band with the Select tool

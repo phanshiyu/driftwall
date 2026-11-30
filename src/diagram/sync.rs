@@ -22,7 +22,13 @@ enum Marker {
 
 /// Reads a marker line, or `None` for any other line.
 fn marker(text: &str, line: u32) -> Option<Result<Marker, PictureError>> {
+    // why: a byte order mark opens the file, so it can sit before a marker on line 1.
     let text = text.trim();
+    let text = if line == 1 {
+        text.trim_start_matches('\u{feff}')
+    } else {
+        text
+    };
     if text == END {
         return Some(Ok(Marker::End));
     }
@@ -71,14 +77,28 @@ fn marker(text: &str, line: u32) -> Option<Result<Marker, PictureError>> {
 }
 
 /// The marker on each line of `markdown`, or `None` for a line that has none. A marker inside a
-/// fenced code block (three or more backticks or tildes) documents the syntax and is not a block, so it reads as none;
+/// fenced code block (three or more backticks or tildes) or an indented one (four spaces or a tab, after a blank line)
+/// documents the syntax and is not a block, so it reads as none;
 /// the inside of a real block is not scanned for fences, since it holds the picture's own fence.
 fn markers(markdown: &str) -> Vec<Option<Result<Marker, PictureError>>> {
     let mut fence: Option<(char, usize)> = None;
     let mut in_block = false;
     let mut found = Vec::new();
+    // why: an indented line starts code only at the top of the file, after a blank line or inside
+    // why: below a paragraph line it continues the paragraph, so it is no code there.
+    let mut code_ok = true;
     for (raw, line) in markdown.split_inclusive('\n').zip(1_u32..) {
         let text = raw.trim();
+        let indented = raw.starts_with('\t') || raw.starts_with("    ");
+        let in_code = fence.is_none() && !in_block && indented && code_ok && !text.is_empty();
+        let blank = text.is_empty();
+        if !in_block && fence.is_none() {
+            code_ok = blank || in_code;
+        }
+        if in_code {
+            found.push(None);
+            continue;
+        }
         if in_block {
             let read = marker(raw, line);
             in_block = !matches!(read, Some(Ok(Marker::End)));

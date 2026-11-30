@@ -23,7 +23,7 @@ use args::Cli;
 use outcome::Outcome;
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let cli = match Cli::try_parse().and_then(|cli| cli.check().map(|()| cli)) {
         Ok(cli) => cli,
         Err(usage) => {
             let text = usage.render().to_string();

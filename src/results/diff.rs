@@ -36,6 +36,11 @@ pub struct ContractDiff {
     pub rules_removed: Vec<String>,
     /// Nodes both contracts declare whose enclosing boundaries differ, sorted by node.
     pub boundary_moves: Vec<BoundaryMove>,
+    /// Boundaries only the new contract declares that hold no node at any depth, sorted. A
+    /// boundary with nodes shows through its nodes.
+    pub added_boundaries: Vec<String>,
+    /// Boundaries only the old contract declares that held no node at any depth, sorted.
+    pub removed_boundaries: Vec<String>,
     /// Source files whose owning node differs from the one at the base ref, sorted by file. Not
     /// filled by the pure contract comparison: the caller adds it from two scans.
     pub moved: Vec<Moved>,
@@ -59,6 +64,8 @@ impl ContractDiff {
             && self.rules_added.is_empty()
             && self.rules_removed.is_empty()
             && self.boundary_moves.is_empty()
+            && self.added_boundaries.is_empty()
+            && self.removed_boundaries.is_empty()
             && self.moved.is_empty()
     }
 }
@@ -102,6 +109,14 @@ mod tests {
             },
             ContractDiff {
                 removed_exports: vec![(NodeId::new("a").unwrap(), "X".to_owned())],
+                ..ContractDiff::default()
+            },
+            ContractDiff {
+                added_boundaries: vec!["g".to_owned()],
+                ..ContractDiff::default()
+            },
+            ContractDiff {
+                removed_boundaries: vec!["g".to_owned()],
                 ..ContractDiff::default()
             },
         ];

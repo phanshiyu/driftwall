@@ -87,9 +87,23 @@ pub fn resolve(
                 &candidates(&base, name, !module.is_empty(), star),
                 env.known,
             );
-            hit.map_or(Resolution::Unresolved, |hit| found(hit, importer))
+            hit.map_or_else(
+                || relative_miss(&base, name, env),
+                |hit| found(hit, importer),
+            )
         })
         .collect()
+}
+
+/// What a relative import that no file answers is: ignored when it names a namespace directory
+/// (a directory with Python below it and no `__init__.py`, which Python 3 imports), otherwise
+/// unresolved.
+fn relative_miss(base: &Path, name: &[&str], env: &Env<'_>) -> Resolution {
+    if env.python.is_directory(&join(base, name)) {
+        Resolution::Ignored
+    } else {
+        Resolution::Unresolved
+    }
 }
 
 /// What the resolver reads: the repository files and the layout of the Python code.
@@ -288,7 +302,8 @@ fn join(root: &Path, segments: &[&str]) -> PathBuf {
 }
 
 /// Files `base` plus `name` can mean, best first, each with the symbol it makes the import use:
-/// the submodule as a module file or package (none, a module binding), then the module itself (the
+/// the submodule as a package or module file (none, a module binding; the package first, as
+/// the reference interpreter prefers the directory), then the module itself (the
 /// name inside it, or none for a module binding, or all of it for a star import). A relative import
 /// with no module (`from . import x`) has the package `__init__.py` as its module.
 fn candidates(
@@ -304,13 +319,15 @@ fn candidates(
     let mut found = Vec::new();
     if !name.is_empty() {
         let sub = join(base, name);
-        found.push((sub.with_extension("py"), None));
         found.push((sub.join("__init__.py"), None));
+        found.push((sub.with_extension("py"), None));
     }
     if has_module {
-        found.push((base.with_extension("py"), inside.clone()));
+        found.push((base.join("__init__.py"), inside.clone()));
+        found.push((base.with_extension("py"), inside));
+    } else {
+        found.push((base.join("__init__.py"), inside));
     }
-    found.push((base.join("__init__.py"), inside));
     found
 }
 

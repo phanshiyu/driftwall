@@ -139,14 +139,17 @@ fn a_feature_folder_without_a_subgraph_is_unmapped_with_the_draw_it_hint() {
 }
 
 #[test]
-fn an_unmapped_file_elsewhere_keeps_the_generic_hint() {
+fn an_unmapped_file_elsewhere_hints_a_map_line_for_its_directory() {
     let parts = all_parts();
     let dir = repo(&contract(""), &parts_as_refs(&parts));
     std::fs::write(dir.path().join("src/stray.ts"), "export const s = 1;\n").unwrap();
     let findings = found(&dir);
     assert_eq!(findings.len(), 1, "{findings:?}");
     assert_eq!(findings[0].0, "unmapped-file");
-    assert!(findings[0].3.contains("`.arch` tag"), "{findings:?}");
+    assert_eq!(
+        findings[0].3,
+        "add a `%% map <node>: src/` line to the contract for this directory, or an ignore rule in `.driftwallignore`"
+    );
 }
 
 #[test]

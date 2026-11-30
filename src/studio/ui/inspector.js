@@ -34,8 +34,14 @@ function editable(value, placeholder, onSave, className = "") {
     const finish = (save) => {
       if (done) return;
       done = true;
-      if (save && input.value.trim() !== value) onSave(input.value.trim());
-      else input.replaceWith(text);
+      if (save && input.value.trim() !== value) {
+        // why: a refused save leaves the field open and live, with what was typed, for another try.
+        Promise.resolve(onSave(input.value.trim())).then((result) => {
+          if (result?.ok !== false) return;
+          done = false;
+          input.focus();
+        });
+      } else input.replaceWith(text);
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -87,8 +93,8 @@ function header(kind, id, decl, sel) {
   const { chip, mine } = health(sel, "Findings on this item");
   const save = (value) => {
     const label = value ? `${title}: ${value}` : decl.label ? title : "";
-    if (label !== (decl.label ?? "")) send([{ op: "set_label", id, ...(label ? { label } : {}) }]);
-    else renderInspector();
+    if (label !== (decl.label ?? "")) return send([{ op: "set_label", id, ...(label ? { label } : {}) }]);
+    return renderInspector();
   };
   return {
     mine,
@@ -267,7 +273,8 @@ function containerView(id) {
   const decl = model.decl.get(id);
   const head = header("Boundary", id, decl, { kind: "container", id });
   const kids = [...model.nodes.values(), ...model.containers.values()].filter((c) => c.parent === id);
-  const summary = model.containers.get(id).summary;
+  // why: a boundary with no node is in the outline but not on the map, so it has no summary.
+  const summary = model.containers.get(id)?.summary ?? { nodes: 0 };
   return [
     ...head.nodes,
     h("p", { className: "ins-meta", textContent: `${plural(summary.nodes, "node")} inside` }),

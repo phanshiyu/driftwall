@@ -423,9 +423,12 @@ fn relative_to_root(root: &Path, file: &Path) -> Result<PathBuf, OwnershipError>
         match component {
             Component::Normal(part) => clean.push(part),
             Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(outside());
+            Component::ParentDir => {
+                if !clean.pop() {
+                    return Err(outside());
+                }
             }
+            Component::RootDir | Component::Prefix(_) => return Err(outside()),
         }
     }
     Ok(clean)
@@ -1146,6 +1149,19 @@ mod tests {
         let dotted = explain(dir.path(), Path::new("./a/x.ts")).unwrap();
         assert_eq!(absolute, dotted);
         assert_eq!(absolute.arch_file(), Some(Path::new("a/.arch")));
+    }
+
+    #[test]
+    fn explain_reduces_dotdot_that_stays_inside_the_root() {
+        let dir = tree(&[("a/.arch", "node: alpha\n"), ("a/x.ts", ""), ("b/y.ts", "")]);
+        let plain = explain(dir.path(), Path::new("a/x.ts")).unwrap();
+        let dotted = explain(dir.path(), Path::new("a/../a/./x.ts")).unwrap();
+        assert_eq!(plain, dotted);
+        let across = locate::locate(dir.path(), Path::new("b/../a/x.ts")).unwrap();
+        assert_eq!(
+            across,
+            locate::locate(dir.path(), Path::new("a/x.ts")).unwrap()
+        );
     }
 
     #[test]

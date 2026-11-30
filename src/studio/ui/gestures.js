@@ -4,6 +4,43 @@
 
 import { pinchView } from "./geom.js";
 
+/**
+ * Follows a mouse or pen drag that started with `e` on `surface`: `move(ev, start)` for each step
+ * once it passed `threshold` px, then `up(ev, moved, ok)` once. `ok` is false when the pointer was
+ * cancelled or Esc was pressed, and then nothing the drag was for may be done. `keys` is where
+ * the keyboard is heard; Esc is taken before the page's own handler sees it.
+ */
+export function followDrag(surface, e, { move, up, threshold = 4 }, keys = globalThis) {
+  const start = { x: e.clientX, y: e.clientY };
+  let moved = false;
+  try {
+    surface.setPointerCapture?.(e.pointerId);
+  } catch {}
+  const finish = (ev, ok) => {
+    surface.removeEventListener("pointermove", onMove);
+    surface.removeEventListener("pointerup", onUp);
+    surface.removeEventListener("pointercancel", onUp);
+    keys.removeEventListener("keydown", onKey, true);
+    up?.(ev, moved, ok);
+  };
+  const onMove = (ev) => {
+    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < threshold) return;
+    moved = true;
+    move?.(ev, start);
+  };
+  const onUp = (ev) => finish(ev, ev.type === "pointerup");
+  const onKey = (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    finish(ev, false);
+  };
+  surface.addEventListener("pointermove", onMove);
+  surface.addEventListener("pointerup", onUp);
+  surface.addEventListener("pointercancel", onUp);
+  keys.addEventListener("keydown", onKey, true);
+}
+
 const SLOP = 8;
 const LONG_MS = 500;
 const TAP_MS = 350;

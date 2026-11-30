@@ -26,6 +26,9 @@ pub fn rules_of(tags: &BTreeMap<PathBuf, DirTag>) -> Result<Vec<MapRule>, InitEr
                 }
                 (Tag::Modules(_), Scope::Here) => return Err(unsupported()),
             };
+            if !expressible(&path) {
+                return Err(InitError::MapName { dir: dir.clone() });
+            }
             let glob = MapGlob::parse(&text).map_err(|_| unsupported())?;
             Ok(MapRule {
                 line: 0,
@@ -35,6 +38,13 @@ pub fn rules_of(tags: &BTreeMap<PathBuf, DirTag>) -> Result<Vec<MapRule>, InitEr
             })
         })
         .collect()
+}
+
+/// Whether the directory `dir` is the one thing its glob `dir/` matches: no character of the glob
+/// language (`*`, `?`), none the glob parser rejects, no `,` (which separates globs on a line), no
+/// leading `!` (negation) and no leading space (trimmed away).
+fn expressible(dir: &str) -> bool {
+    !dir.contains(['\\', '[', ']', '{', '}', '*', '?', ',']) && !dir.starts_with(['!', ' ', '\t'])
 }
 
 fn subtree(dir: &str) -> String {
@@ -101,6 +111,17 @@ mod tests {
             ["root: *", "lib: lib/*", "m-*: src/", "ui: src/ui/"]
         );
         assert_eq!(shown(&[tag("", node("all"), Scope::Subtree)]), ["all: ./"]);
+    }
+
+    #[test]
+    fn a_directory_name_a_glob_cannot_express_is_refused_by_name() {
+        for name in ["a,b", "a[1]", "a{b}", "a*b", "a?b", "!a", "x/a]"] {
+            let map = BTreeMap::from([tag(name, node("n"), Scope::Subtree)]);
+            assert!(
+                matches!(rules_of(&map), Err(InitError::MapName { dir }) if dir == *name),
+                "{name}"
+            );
+        }
     }
 
     #[test]

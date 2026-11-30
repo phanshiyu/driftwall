@@ -235,6 +235,8 @@ fn add_node_failures_say_why() {
     assert!(fail(SHOP, add_node("x", None, Some("a"))).contains("not a declared boundary"));
     assert!(fail(SHOP, add_node("x", Some("say \"hi\""), None)).contains("no escape"));
     assert!(fail(SHOP, add_node("x", Some(""), None)).contains("empty label"));
+    assert!(fail(SHOP, add_node("x", Some("   "), None)).contains("empty label"));
+    assert!(fail(SHOP, set_label("a", Some(" \t "))).contains("empty label"));
     assert!(fail(SHOP, add_node("x", Some("a\nb"), None)).contains("line break"));
     assert!(fail(SHOP, add_node("end", None, None)).contains("end"));
 }

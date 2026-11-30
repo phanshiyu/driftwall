@@ -15,7 +15,7 @@ use super::json::SCHEMA_VERSION;
 
 /// Renders `diff` as uncoloured text, one line per change, or a line saying nothing changed.
 ///
-/// Order: added nodes, removed nodes, added edges, removed edges, changed edges, then the same three
+/// Order: added nodes, removed nodes, added and removed empty boundaries, added edges, removed edges, changed edges, then the same three
 /// for boundary edges, added exports, removed exports, then the `rules changed:` and `moved between
 /// nodes:` sections. A planned edge is written `a -.-> b (planned)`; an implemented one needs no
 /// suffix. An exported name is written `+ exports node: Name`, one line per name, so a node that
@@ -40,6 +40,12 @@ pub fn render_diff_text_with_debt(diff: &ContractDiff, debt: &[DebtAdded]) -> St
     }
     for id in &diff.removed_nodes {
         let _ = writeln!(out, "- node {id}");
+    }
+    for id in &diff.added_boundaries {
+        let _ = writeln!(out, "+ boundary {id}");
+    }
+    for id in &diff.removed_boundaries {
+        let _ = writeln!(out, "- boundary {id}");
     }
     for (edge, kind) in &diff.added_edges {
         let _ = writeln!(out, "+ edge {}", edge_text(edge, *kind));
@@ -176,6 +182,8 @@ fn diff_json(diff: &ContractDiff, debt: Option<&[DebtAdded]>) -> Result<String, 
         version: SCHEMA_VERSION,
         added_nodes: &diff.added_nodes,
         removed_nodes: &diff.removed_nodes,
+        added_boundaries: &diff.added_boundaries,
+        removed_boundaries: &diff.removed_boundaries,
         added_edges: declared(&diff.added_edges),
         removed_edges: declared(&diff.removed_edges),
         added_boundary_edges: ended(&diff.added_boundary_edges),
@@ -217,6 +225,10 @@ struct Document<'a> {
     version: u32,
     added_nodes: &'a [NodeId],
     removed_nodes: &'a [NodeId],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    added_boundaries: &'a [String],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    removed_boundaries: &'a [String],
     added_edges: Vec<Declared<'a>>,
     removed_edges: Vec<Declared<'a>>,
     changed_edges: Vec<Changed<'a>>,

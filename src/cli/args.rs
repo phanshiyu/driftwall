@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 /// Repository root used when `PATH` is omitted, shared by every command that takes one.
 const DEFAULT_PATH: &str = ".";
@@ -16,6 +17,24 @@ pub struct Cli {
     /// What to do.
     #[command(subcommand)]
     pub command: Command,
+}
+
+impl Cli {
+    /// The usage error for an argument clap cannot check itself: `--format` of `init` without
+    /// `--suggest`. (`requires` on a flag that has a default is always satisfied.)
+    ///
+    /// # Errors
+    /// The usage error, to print and exit with.
+    pub fn check(&self) -> Result<(), clap::Error> {
+        match &self.command {
+            Command::Init(init) if init.format.is_some() && !init.suggest => Err(Self::command()
+                .error(
+                    ErrorKind::MissingRequiredArgument,
+                    "`--format` is only for `init --suggest`; add `--suggest`",
+                )),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The subcommands.
@@ -349,9 +368,9 @@ pub struct InitArgs {
         conflicts_with_all = ["suggest", "depth", "no_tags", "map"]
     )]
     pub style: Option<String>,
-    /// Output format of `--suggest`.
-    #[arg(long, value_enum, default_value_t = ViewFormat::Text, requires = "suggest")]
-    pub format: ViewFormat,
+    /// Output format of `--suggest` [default: text].
+    #[arg(long, value_enum)]
+    pub format: Option<ViewFormat>,
 }
 
 #[cfg(test)]

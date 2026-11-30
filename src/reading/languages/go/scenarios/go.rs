@@ -461,6 +461,19 @@ fn a_file_the_grammar_cannot_read_is_reported_as_unparsed() {
 }
 
 #[test]
+fn a_go_mod_with_a_byte_order_mark_still_declares_its_module() {
+    let r = repo(&[
+        ("go.mod", "\u{feff}module example.com/shop\n\ngo 1.22\n"),
+        ("store/s.go", "package store\n"),
+        (
+            "main.go",
+            "package main\nimport \"example.com/shop/store\"\n",
+        ),
+    ]);
+    assert_eq!(r.edges("main.go"), [(2, "store/s.go".to_owned())]);
+}
+
+#[test]
 fn a_go_mod_without_a_module_line_declares_nothing() {
     let r = repo(&[
         ("go.mod", "go 1.22\n"),

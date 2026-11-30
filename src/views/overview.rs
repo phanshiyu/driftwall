@@ -204,7 +204,16 @@ fn pair_status(
     if contract.denial(edge).is_some() {
         return edge_status(Declaration::Denied, Seen::Unseen);
     }
-    if let Some(kind) = contract.edges.get(edge) {
+    // why: the kind shown is the winner's, so a boundary edge that wins over the node edge also
+    // why: so kind and status agree.
+    let boundary_wins = matches!(
+        winner,
+        Some(Cover {
+            by: Declared::Boundary(_),
+            ..
+        })
+    );
+    if let (Some(kind), false) = (contract.edges.get(edge), boundary_wins) {
         let seen = sites.iter().fold(Seen::Unseen, |seen, site| {
             seen.with_site(*kind, site.kind, site.test_only)
         });

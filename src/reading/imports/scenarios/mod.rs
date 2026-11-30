@@ -21,6 +21,7 @@ mod reexport_alias;
 mod reexport_declared;
 mod reexport_facade;
 mod reexport_import;
+mod reexport_python;
 mod reexport_web;
 mod references;
 mod skipped;

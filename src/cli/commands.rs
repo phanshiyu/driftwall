@@ -170,7 +170,7 @@ fn run_init(args: &InitArgs) -> Result<Run> {
 /// `driftwall init --suggest`: every built-in architecture against the code, nothing written.
 fn suggest(args: &InitArgs) -> Result<Run> {
     let suggestion = styles::suggest(&args.path)?;
-    let stdout = match args.format {
+    let stdout = match args.format.unwrap_or(ViewFormat::Text) {
         ViewFormat::Text => {
             report::render_suggestion_text(&suggestion, &args.path.display().to_string())
         }
