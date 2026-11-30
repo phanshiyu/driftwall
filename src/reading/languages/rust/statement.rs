@@ -12,7 +12,7 @@ pub fn anchor(specifier: Node<'_>) -> Node<'_> {
     let parent = specifier.parent();
     match parent {
         Some(parent) if parent.kind() == "use_declaration" => parent,
-        Some(parent) if specifier.kind() == "string_literal" => {
+        Some(parent) if matches!(specifier.kind(), "string_literal" | "raw_string_literal") => {
             parent.parent().unwrap_or(specifier)
         }
         _ => specifier,

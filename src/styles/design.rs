@@ -180,15 +180,24 @@ impl Design {
             let Some(target) = target else {
                 continue;
             };
-            contract.maps.push(MapRule {
-                line: 0,
-                target,
-                globs: globs
-                    .iter()
-                    .filter_map(|glob| MapGlob::parse(glob).ok())
-                    .collect(),
-                template: None,
-            });
+            let globs: Vec<MapGlob> = globs
+                .iter()
+                .filter_map(|glob| MapGlob::parse(glob).ok())
+                .collect();
+            // why: a module target takes exactly one directory glob, so each directory of a container gets its own line.
+            let lines = if matches!(target, MapTarget::Modules(_)) {
+                globs.into_iter().map(|glob| vec![glob]).collect()
+            } else {
+                vec![globs]
+            };
+            for globs in lines {
+                contract.maps.push(MapRule {
+                    line: 0,
+                    target: target.clone(),
+                    globs,
+                    template: None,
+                });
+            }
         }
         contract
     }
@@ -305,6 +314,19 @@ mod tests {
         assert!(text.contains("tests -.->|test| features"));
         assert!(text.contains("%% map feature-*: src/features/"));
         assert_eq!(diagram::parse(&text).unwrap().nodes.len(), 5);
+    }
+
+    #[test]
+    fn a_container_found_in_two_directories_has_a_map_line_for_each() {
+        let text = design(
+            "feature-slices",
+            &[("features", "src/features/"), ("features", "src/modules/")],
+            &["feature-auth", "feature-cart"],
+        )
+        .text(&BTreeSet::new());
+        assert!(text.contains("%% map feature-*: src/features/\n"));
+        assert!(text.contains("%% map feature-*: src/modules/\n"));
+        assert!(diagram::parse(&text).is_ok(), "{text}");
     }
 
     #[test]

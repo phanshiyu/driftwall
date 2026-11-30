@@ -124,7 +124,7 @@ pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioE
     };
     let deadline = review
         .as_ref()
-        .map(|_| Instant::now() + Duration::from_secs(options.timeout_secs));
+        .and_then(|_| deadline_after(Instant::now(), options.timeout_secs));
     let token = token::generate().map_err(StudioError::Token)?;
     let server = wire::Server::bind(options.port, http::MAX_BODY, http::MAX_DRAIN)
         .map_err(|error| StudioError::Bind(Box::new(error)))?;
@@ -145,6 +145,12 @@ pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioE
             .unwrap_or_default();
     });
     http::serve(&server, port, &token, &ready, deadline)
+}
+
+/// When a review times out: `secs` after `now`; `None` when that is past what a clock can hold,
+/// which is a wait with no end, not a crash.
+fn deadline_after(now: Instant, secs: u64) -> Option<Instant> {
+    now.checked_add(Duration::from_secs(secs))
 }
 
 /// What the user reads at start: the URL first, the line scripts look for, then the details.
@@ -180,4 +186,16 @@ fn start_review(
         initial: text.to_owned(),
         proposal: text.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timeout_too_long_for_the_clock_is_no_deadline() {
+        let now = Instant::now();
+        assert_eq!(deadline_after(now, 60), Some(now + Duration::from_secs(60)));
+        assert_eq!(deadline_after(now, u64::MAX), None);
+    }
 }

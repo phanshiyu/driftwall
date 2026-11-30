@@ -4,6 +4,18 @@
 
 - `driftwall init --suggest` measures the code against four built-in architectures (`layered`, `hexagonal`, `clean`, `feature-slices`) and ranks them by the lint findings and unplaced files each would leave; `driftwall init --style <id>` writes one as the contract, with only its own arrows, so the gap is the lint backlog. `lint::Repository` reads a repository once for any number of contracts.
 
+### Fixed
+
+- `driftwall studio --propose` with a `--timeout` too large for the clock no longer panics: it waits with no end.
+- The studio writes through a symlinked contract instead of replacing the link with a file.
+- `init --suggest` and `init --style feature-slices` no longer fail with a `%% map` error when the feature directories are found in more than one place: each directory gets its own `%% map feature-*:` line.
+- The editor's `set_directive` replaces and removes a module-form `%% map prefix-*:` line instead of failing with "bug in the editor" or doing nothing.
+- The studio API answers `400` to a JSON array where it expects an object, and names `202` and `500` in the status line.
+- TypeScript: a `tsconfig.json` `extends` array (TypeScript 5) is followed, a later entry overriding an earlier one, so `paths` and `baseUrl` inherited through it resolve.
+- TypeScript re-exports: a glob finds the names `export declare ..`, destructuring exports (`export const { a, b: c } = o`) and nothing else define, and `export default function d` no longer counts as a named export `d`, so a caller is attributed to the defining file instead of the barrel.
+- Rust: a file of `src/bin`, `tests`, `examples` or `benches` and `build.rs` is a crate root of its own, so `crate::` paths and `mod x;` in it resolve inside that crate, not into the library.
+- Rust: `include_str!(r"..")` and the other embeds with a raw string literal are read like a plain one instead of being dropped.
+
 ## 0.7.0 - 2026-11-30
 
 - `driftwall studio` page: a map that zooms like a map. Layers and boundaries are tiles with a header and a miniature of their contents, named when there is room; zooming opens them into frames, then node cards, then a node's files, interface and packages. Arrows show for the selection and for problems, curves between tiles and routed lines between cards; focusing a boundary shows only the arrows that cross its border. Text never leaves its box, and an item too small for its name gets a label beside it. Plain wheel pans and ctrl or pinch zooms; fit and fly use the canvas left free by the panels. Canvas first, like a whiteboard: a floating toolbar (select, pan, node, boundary, arrow), double-click to add a node named inline, drag a rectangle to make a boundary, drag between boxes to connect, a toast with Undo after every change, no save button, `?` for the keyboard map, light and dark.

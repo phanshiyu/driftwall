@@ -254,7 +254,11 @@ fn local(
         }
         true
     };
-    if let Some(declaration) = statement.child_by_field_name("declaration") {
+    // why: `export default function d` exports `default` only, not a name `d`.
+    if let Some(declaration) = statement
+        .child_by_field_name("declaration")
+        .filter(|_| !has_default(statement))
+    {
         declared(declaration, source, &mut table.local);
     }
     let value = statement.child_by_field_name("value");
@@ -285,27 +289,56 @@ fn has_default(statement: Node<'_>) -> bool {
         .any(|child| child.kind() == "default")
 }
 
-/// The names a declaration brings: its own name, or the identifiers a `const`/`let`/`var` binds.
+/// The names a declaration brings: its own name, or the identifiers a `const`/`let`/`var` binds,
+/// destructuring patterns included, looking through `declare`.
 fn declared(declaration: Node<'_>, source: &str, out: &mut std::collections::BTreeSet<String>) {
-    if matches!(
-        declaration.kind(),
-        "lexical_declaration" | "variable_declaration"
-    ) {
-        let mut cursor = declaration.walk();
-        for declarator in declaration.named_children(&mut cursor) {
-            if let Some(name) = declarator
-                .child_by_field_name("name")
-                .filter(|name| name.kind() == "identifier")
-                .and_then(|name| name.utf8_text(source.as_bytes()).ok())
-            {
-                out.insert(name.to_owned());
+    let mut cursor = declaration.walk();
+    match declaration.kind() {
+        "ambient_declaration" => {
+            for inner in declaration.named_children(&mut cursor) {
+                declared(inner, source, out);
             }
         }
-    } else if let Some(name) = declaration
-        .child_by_field_name("name")
-        .and_then(|name| name.utf8_text(source.as_bytes()).ok())
-    {
-        out.insert(name.trim_matches(['"', '\'']).to_owned());
+        "lexical_declaration" | "variable_declaration" => {
+            for declarator in declaration.named_children(&mut cursor) {
+                if let Some(pattern) = declarator.child_by_field_name("name") {
+                    bound(pattern, source, out);
+                }
+            }
+        }
+        _ => {
+            if let Some(name) = declaration
+                .child_by_field_name("name")
+                .and_then(|name| name.utf8_text(source.as_bytes()).ok())
+            {
+                out.insert(name.trim_matches(['"', '\'']).to_owned());
+            }
+        }
+    }
+}
+
+/// The identifiers a binding pattern (`a`, `{ a, b: c = 1, ...d }`, `[a, [b]]`) binds.
+fn bound(pattern: Node<'_>, source: &str, out: &mut std::collections::BTreeSet<String>) {
+    match pattern.kind() {
+        "identifier" | "shorthand_property_identifier_pattern" => {
+            out.extend(pattern.utf8_text(source.as_bytes()).ok().map(str::to_owned));
+        }
+        "pair_pattern" => {
+            if let Some(value) = pattern.child_by_field_name("value") {
+                bound(value, source, out);
+            }
+        }
+        "assignment_pattern" | "object_assignment_pattern" => {
+            if let Some(left) = pattern.child_by_field_name("left") {
+                bound(left, source, out);
+            }
+        }
+        _ => {
+            let mut cursor = pattern.walk();
+            for inner in pattern.named_children(&mut cursor) {
+                bound(inner, source, out);
+            }
+        }
     }
 }
 

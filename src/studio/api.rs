@@ -31,8 +31,14 @@ struct DecisionBody {
 }
 
 /// Reads a JSON body, or the 400 to answer.
-fn read<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Reply> {
-    serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))
+fn read<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Reply> {
+    let bad = |error: serde_json::Error| Reply::error(400, &error.to_string());
+    let value: Value = serde_json::from_slice(body).map_err(bad)?;
+    // why: serde reads a struct from a JSON array too; an endpoint takes an object.
+    if !value.is_object() {
+        return Err(Reply::error(400, "send a JSON object"));
+    }
+    serde_json::from_value(value).map_err(bad)
 }
 
 fn failed(message: &str) -> Reply {
@@ -145,4 +151,18 @@ pub fn reject(session: &Session, body: &[u8]) -> Reply {
         success: false,
     });
     reply
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_that_is_not_an_object_is_refused() {
+        assert!(read::<LayoutBody>(br#"{"collapsed":["a"]}"#).is_ok());
+        assert!(read::<LayoutBody>(br#"[["a"]]"#).is_err());
+        assert!(read::<DecisionBody>(b"[]").is_err());
+        assert!(read::<DecisionBody>(b"{}").is_ok());
+        assert!(read::<EditBody>(br#"["v", []]"#).is_err());
+    }
 }

@@ -56,7 +56,10 @@ pub fn resolve(
     files: &Files<'_>,
     env: &Env<'_>,
 ) -> Vec<Resolution> {
-    if reference.node.kind() == "string_literal" {
+    if matches!(
+        reference.node.kind(),
+        "string_literal" | "raw_string_literal"
+    ) {
         return vec![embed(reference.specifier, importer, files)];
     }
     let paths = tree::paths(reference.node, reference.source);

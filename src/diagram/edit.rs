@@ -677,6 +677,15 @@ fn set_edge_kind(
     Ok(())
 }
 
+/// What a directive says it is about: its subject, or for a module-form `%% map prefix-*:` the
+/// target as written, which is no node id and so has no subject in the outline.
+fn subject_written(d: &OutlineDirective) -> Option<&str> {
+    d.subject.as_deref().or_else(|| {
+        let target = d.text.strip_prefix("map")?.split(':').next()?.trim();
+        target.ends_with('*').then_some(target)
+    })
+}
+
 const SUBJECT_KINDS: [&str; 5] = ["budget", "map", "packages", "forbid-packages", "exports"];
 
 fn set_directive(
@@ -709,7 +718,7 @@ fn set_directive(
     let existing: Vec<&OutlineDirective> = o
         .directives
         .iter()
-        .filter(|d| d.kind == kind && d.subject.as_deref() == Some(subject))
+        .filter(|d| d.kind == kind && subject_written(d) == Some(subject))
         .collect();
     let Some(value) = value else {
         remove_lines(doc, existing.iter().map(|d| d.line).collect());
@@ -898,7 +907,7 @@ fn verify(op: &EditOp, before: &Outline, after: &Outline) -> Result<(), String> 
             let lines = after
                 .directives
                 .iter()
-                .filter(|d| d.kind == *kind && d.subject.as_deref() == Some(subject.as_str()));
+                .filter(|d| d.kind == *kind && subject_written(d) == Some(subject.as_str()));
             lines.count() == usize::from(value.is_some())
         }
         EditOp::RenameId { from, to } => {

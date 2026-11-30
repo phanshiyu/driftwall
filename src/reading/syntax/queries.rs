@@ -139,6 +139,6 @@ pub const RUST: &str = r#"
     (identifier) @macro
     (scoped_identifier name: (identifier) @macro)
   ]
-  (token_tree . (string_literal) @specifier .)
+  (token_tree . [(string_literal) (raw_string_literal)] @specifier .)
   (#any-of? @macro "include_str" "include_bytes" "include"))
 "#;

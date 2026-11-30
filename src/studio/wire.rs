@@ -246,6 +246,7 @@ fn response(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
 const fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -257,7 +258,22 @@ const fn reason(status: u16) -> &'static str {
         415 => "Unsupported Media Type",
         422 => "Unprocessable Content",
         431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "Status",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_status_the_studio_sends_has_a_reason() {
+        for status in [
+            200, 202, 400, 401, 403, 404, 405, 409, 411, 413, 415, 422, 431, 500, 503,
+        ] {
+            assert_ne!(reason(status), "Status", "{status}");
+        }
     }
 }

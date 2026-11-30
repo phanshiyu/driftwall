@@ -30,6 +30,8 @@ mod each_rules_tests;
 #[cfg(test)]
 mod each_tests;
 #[cfg(test)]
+mod edit_fixed_tests;
+#[cfg(test)]
 mod edit_own_tests;
 #[cfg(test)]
 mod edit_tests;

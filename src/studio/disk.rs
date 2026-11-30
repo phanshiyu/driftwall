@@ -17,12 +17,16 @@ pub fn read(path: &Path) -> io::Result<Option<String>> {
 }
 
 /// Replaces `path` with `text`: a temporary file next to it, then a rename, so a reader sees the
-/// old text or the new text and never half of one. `text` is written byte for byte, so the line
+/// old text or the new text and never half of one. A symlink stays a symlink: the file it names is
+/// the one replaced. `text` is written byte for byte, so the line
 /// ends it carries are the line ends the file gets.
 ///
 /// # Errors
 /// The directory cannot be created or written, or the rename fails.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
+    // why: a rename over a symlink would replace the link with a file; write what it names.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = resolved.as_path();
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -50,6 +54,26 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn write_through_a_symlink_keeps_the_link_and_changes_what_it_names() {
+        let dir = std::env::temp_dir().join(format!("driftwall-disk-link-{}", std::process::id()));
+        fs::create_dir_all(dir.join("docs")).unwrap();
+        let real = dir.join("docs/real.mmd");
+        let link = dir.join("link.mmd");
+        fs::write(&real, "old\n").unwrap();
+        std::os::unix::fs::symlink("docs/real.mmd", &link).unwrap();
+        write(&link, "new\n").unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), "new\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn write_replaces_the_file_and_keeps_crlf_and_leaves_nothing_behind() {

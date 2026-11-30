@@ -15,7 +15,8 @@
 //! Choices where TypeScript is not directly applicable:
 //!
 //! - Only `extends` written as a relative file path (`./base`, `../tsconfig.base.json`, with or
-//!   without `.json`) is followed. A package (`@tsconfig/node18`), an array, a path that leaves
+//!   without `.json`) is followed. An array of such paths is followed too, a later entry overriding an earlier one. A package
+//!   (`@tsconfig/node18`), a path that leaves
 //!   the repository, and a file that is missing or malformed are ignored, keeping what the
 //!   configs followed so far define. A cycle stops at the first repeated file, and a chain stops
 //!   after [`MAX_EXTENDS_DEPTH`] files.
@@ -130,14 +131,16 @@ pub(super) struct Layer {
     pub(super) exclude: Option<Vec<String>>,
 }
 
-/// The config file at `path` followed by the files it extends, nearest first.
+/// The config file at `path` followed by the files it extends, nearest first. An `extends` array
+/// is followed entry by entry and a later entry comes before an earlier one, as in TypeScript,
+/// where it overrides it.
 pub(super) fn layers(path: PathBuf, leaf: RawConfig, read: Reader<'_>) -> Vec<Layer> {
     let mut layers = Vec::new();
     let mut seen = vec![path.clone()];
-    let mut current = Some((path, leaf));
-    while let Some((file, raw)) = current.take() {
+    let mut pending = vec![(path, leaf)];
+    while let Some((file, raw)) = pending.pop() {
         let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
-        let next = extends_target(raw.extends.as_ref(), &dir);
+        let targets = extends_targets(raw.extends.as_ref(), &dir);
         let (files, include, exclude) = (
             string_list(raw.files.as_ref()),
             string_list(raw.include.as_ref()),
@@ -154,13 +157,16 @@ pub(super) fn layers(path: PathBuf, leaf: RawConfig, read: Reader<'_>) -> Vec<La
             include,
             exclude,
         });
-        current = next
-            .filter(|target| layers.len() < MAX_EXTENDS_DEPTH && !seen.contains(target))
-            .and_then(|target| {
-                let parent = parse(&read(&target)?)?;
+        // why: the stack pops the last push first, so the last entry of the array is read first.
+        for target in targets {
+            if layers.len() + pending.len() >= MAX_EXTENDS_DEPTH || seen.contains(&target) {
+                continue;
+            }
+            if let Some(parent) = read(&target).and_then(|text| parse(&text)) {
                 seen.push(target.clone());
-                Some((target, parent))
-            });
+                pending.push((target, parent));
+            }
+        }
     }
     layers
 }
@@ -200,21 +206,29 @@ pub(super) fn output_of(dir: &Path, read: Reader<'_>) -> Option<Output> {
         })
 }
 
-/// The file a config extends, when it is written as a relative path inside the repository.
-fn extends_target(extends: Option<&Value>, dir: &Path) -> Option<PathBuf> {
-    let text = extends?.as_str()?;
-    if !(text.starts_with("./") || text.starts_with("../")) {
-        return None;
-    }
-    let has_extension = Path::new(text)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
-    let file = if has_extension {
-        text.to_owned()
-    } else {
-        format!("{text}.json")
+/// The files a config extends, in the order written, those written as a relative path inside the
+/// repository. `extends` is a string or an array of strings.
+fn extends_targets(extends: Option<&Value>, dir: &Path) -> Vec<PathBuf> {
+    let texts: Vec<&str> = match extends {
+        Some(Value::String(text)) => vec![text.as_str()],
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
     };
-    join_normalised(Some(dir), &file)
+    texts
+        .into_iter()
+        .filter(|text| text.starts_with("./") || text.starts_with("../"))
+        .filter_map(|text| {
+            let has_extension = Path::new(text)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
+            let file = if has_extension {
+                text.to_owned()
+            } else {
+                format!("{text}.json")
+            };
+            join_normalised(Some(dir), &file)
+        })
+        .collect()
 }
 
 /// Merges a chain, nearest first, into the aliases it defines. `None` for a solution-style config

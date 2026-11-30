@@ -350,12 +350,37 @@ fn an_extends_chain_is_cut_at_the_depth_limit() {
 }
 
 #[test]
-fn extends_to_a_package_or_an_array_is_ignored() {
+fn an_extends_array_is_followed_and_a_later_entry_wins() {
+    let files = [
+        (
+            "a.json",
+            r#"{"compilerOptions":{"paths":{"@/*":["./wrong/*"],"@a/*":["./a/*"]}}}"#,
+        ),
+        (
+            "b.json",
+            r#"{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}"#,
+        ),
+        ("tsconfig.json", r#"{"extends":["./a.json","./b.json"]}"#),
+        ("src/a.ts", ""),
+    ];
+    assert_eq!(one(&files, "main.ts", "@/a"), ["src/a.ts"]);
+    let files = [
+        ("a.json", r#"{"compilerOptions":{"baseUrl":"./lib"}}"#),
+        ("b.json", r#"{"extends":"./c.json"}"#),
+        ("c.json", r#"{"compilerOptions":{"baseUrl":"./other"}}"#),
+        ("tsconfig.json", r#"{"extends":["./a.json","./b.json"]}"#),
+        ("lib/x.ts", ""),
+        ("other/x.ts", ""),
+    ];
+    assert_eq!(one(&files, "main.ts", "x"), ["other/x.ts"]);
+}
+
+#[test]
+fn extends_to_a_package_is_ignored() {
     let own = r#""compilerOptions":{"paths":{"@/*":["./src/*"]}}"#;
     for extends in [
         r#""extends":"@tsconfig/node18/tsconfig.json","#,
         r#""extends":"tsconfig-base","#,
-        r#""extends":["./a.json","./b.json"],"#,
         r#""extends":5,"#,
         r#""extends":"./missing","#,
         r#""extends":"../../escapes-the-repo","#,

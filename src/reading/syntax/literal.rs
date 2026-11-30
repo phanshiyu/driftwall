@@ -9,18 +9,19 @@ pub fn literal_text<'s>(node: Node<'_>, source: &'s str) -> Option<&'s str> {
     if node.kind() == "string" && node.child(0).is_some_and(|c| c.kind() == "string_start") {
         return python_literal(node, source);
     }
-    let content = match node.kind() {
-        "string" | "template_string" => "string_fragment",
-        "string_literal" => "string_content",
-        "interpreted_string_literal" => "interpreted_string_literal_content",
-        "raw_string_literal" => "raw_string_literal_content",
+    // why: a Go raw string holds `raw_string_literal_content`, a Rust one `string_content`.
+    let content: &[&str] = match node.kind() {
+        "string" | "template_string" => &["string_fragment"],
+        "string_literal" => &["string_content"],
+        "interpreted_string_literal" => &["interpreted_string_literal_content"],
+        "raw_string_literal" => &["raw_string_literal_content", "string_content"],
         _ => return None,
     };
     match node.named_child_count() {
         0 => Some(""),
         1 => {
             let fragment = node.named_child(0)?;
-            if fragment.kind() == content {
+            if content.contains(&fragment.kind()) {
                 fragment.utf8_text(source.as_bytes()).ok()
             } else {
                 None

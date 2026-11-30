@@ -312,10 +312,40 @@ impl CrateRoot {
         }
     }
 
+    /// `file` as a target Cargo finds on its own, a crate of its own whose root is the file and
+    /// whose modules lie in its directory: a file directly in `src/bin`, in a `tests`, `examples`
+    /// or `benches` directory beside a `src` directory or no library root, or the `build.rs` of a
+    /// package. A directory of those names inside the library (`src/tests`) is a module.
+    fn target(file: &Path, known: &BTreeSet<PathBuf>) -> Option<Self> {
+        let dir = file.parent()?;
+        let name = file.file_name()?.to_str()?;
+        let holds_root = |dir: &Path| {
+            ROOT_FILES
+                .iter()
+                .any(|root| known.contains(&dir.join(root)))
+        };
+        let dir_name = dir.file_name().and_then(|name| name.to_str());
+        let is_target = match dir_name {
+            Some("bin") => dir
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|parent| parent == "src"),
+            Some("tests" | "examples" | "benches") => !holds_root(dir.parent()?),
+            _ => name == "build.rs" && !holds_root(dir) && holds_root(&dir.join("src")),
+        };
+        (is_target && !ROOT_FILES.contains(&name)).then(|| Self {
+            dir: dir.to_path_buf(),
+            file: file.to_path_buf(),
+        })
+    }
+
     /// The root of the crate `file` belongs to: the deepest ancestor directory holding a `lib.rs`
     /// or `main.rs`. A file that is itself a root file is its own root. In a directory holding
     /// both, any other file belongs to the library.
     fn of_file(file: &Path, known: &BTreeSet<PathBuf>) -> Option<Self> {
+        if let Some(root) = Self::target(file, known) {
+            return Some(root);
+        }
         let dir = file.ancestors().skip(1).find(|dir| {
             ROOT_FILES
                 .iter()

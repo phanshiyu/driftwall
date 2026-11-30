@@ -1047,7 +1047,8 @@ op fails with the parse error as the reason, so an edit never leaves a contract 
 - Ids must match `[A-Za-z][A-Za-z0-9_-]*`. A label is written as `["..."]` and the grammar reads
   it up to the first `"`, so a label with a `"` fails (there is no escape), and so do an empty
   label (it cannot be drawn: remove the label instead) and one with a line break. A directive
-  `value` with a line break fails. Ids Mermaid cannot draw (`class`, `end-user`) are accepted, as
+  `value` with a line break fails. The subject of a module-form `map` (`feat-*`) is
+  valid for `set_directive`. Ids Mermaid cannot draw (`class`, `end-user`) are accepted, as
   by `parse`, and `rename_id` is how they are fixed.
 
 ### Failure reasons
@@ -1526,6 +1527,11 @@ holds for relative specifiers, alias targets and package entries alike.
 
 #### Governing config
 
+`extends` is followed when it is a relative path (`./base`, `../tsconfig.base.json`, with or without
+`.json`) or an array of them (TypeScript 5): a later entry of the array overrides an earlier one, and
+each entry is followed through its own `extends`. A package (`@tsconfig/node18`), a path that leaves the
+repository and a file that is missing or malformed are ignored.
+
 A file is governed by the `tsconfig.json` (else `jsconfig.json`) in its own directory or, failing that,
 in the nearest ancestor directory. A solution-style config (`"files": []` and non-empty
 `references`) that defines neither `paths` nor `baseUrl` after `extends` has no aliases of its own.
@@ -1910,6 +1916,12 @@ not an edge. A path that finds no module file falls back to the crate root file.
   extern crate `a_lib`, exactly like `a_lib::A`. The `::` is dropped and the first name is looked up
   only as a crate, never as a module of the file or as `crate::`: `::model::A` is not
   `crate::model::A`, even when the file declares `mod model;`.
+- **Crate roots.** The root of a crate is a `lib.rs` or `main.rs` (a file under the nearest directory
+  that holds one), and also each target Cargo finds on its own: a `.rs` file directly in `src/bin`,
+  directly in a `tests`, `examples` or `benches` directory whose parent holds no `lib.rs` or `main.rs`
+  (so `src/tests` is a module of the library), and a `build.rs` beside a `src` directory that holds a
+  `lib.rs` or `main.rs`. Such a file is a crate of its own: `crate::` names it, and `mod x;` finds
+  `x.rs` or `x/mod.rs` in its directory, not in the library.
 - **Edition 2015.** The edition of a crate is `[package] edition` of the nearest `Cargo.toml`;
   `edition.workspace = true` reads `[workspace.package] edition` of the nearest manifest above it
   that has a `[workspace]`, and a package with no edition, or a workspace that sets none, is 2015,
@@ -2299,6 +2311,10 @@ language's section, then each name it uses is followed.
   or an `import * as ns` that is exported) is the whole module: a caller's `import { ns } from
   './barrel'` is attributed to `./a` and uses `*`, no name. Only a top-level import of a repository
   file is forwarded; a name imported from a package, or declared in the file, stays defined there.
+  The names a file defines, for the glob check above, are its exported declarations (also `export
+  declare ..`), the names an exported `const`, `let` or `var` binds, destructuring patterns included
+  (`export const { a, b: c } = o` defines `a` and `c`), and the names of its export lists;
+  `export default function d` defines `default`, not `d`.
   Not read, and so documented limits: `export const B = A` (a new binding, not a re-export),
   `export type U = typeof A`, a re-export inside a function or a `declare module` block, and
   `module.exports = require('./a')`. The specifier resolves as any other, so aliases and `index`
@@ -2467,7 +2483,7 @@ one that resolves to nothing is as unresolved as without the query.
 ### Embeds
 
 A Rust `include_str!("..")`, `include_bytes!("..")` or `include!("..")` (also written `std::..`) with
-a plain string literal embeds a file. The path is relative to the directory of the file that holds
+a plain string literal (a raw string `r"..."` or `r#".."#` too) embeds a file. The path is relative to the directory of the file that holds
 the macro. When it is a known repository source file, the embed is a resolved import of kind
 `embed` that uses no symbol: an embed is not a use of named items, so it is never `private-symbol`,
 and surfaces do not restrict embeds. It still counts as a dependency on that file's node, like any
@@ -3200,8 +3216,9 @@ spec, specs, e2e, testing, `__tests__`). Every other production role, and the bo
 features, has an arrow to `shared`; `tests` has a `-->|test|` arrow to every other role. A role no
 file matches is still declared, so the design is whole. The container role of `feature-slices` is a
 boundary `features` holding one node `feature-<module>` per module of each matched directory,
-derived by the ownership code of "Module nodes" (the ids are those `lint` derives, never a copy);
-`app --> features` and `features --> shared` are boundary edges, so a cross-feature import is an
+derived by the ownership code of "Module nodes" (the ids are those `lint` derives, never a copy;
+a module map takes one directory, so each directory of the container is its own `%% map feature-*:`
+line); `app --> features` and `features --> shared` are boundary edges, so a cross-feature import is an
 `undeclared-edge`. With no module there is no boundary and none of its arrows. A module name that
 is no node id leaves the container out of that style.
 
@@ -3799,7 +3816,8 @@ It writes files, so a request must prove it is wanted.
   not the JSON an endpoint expects is `400`.
 - The only file written is the contract: a temporary file in its directory, then a rename. The text
   is written as it is, so a CRLF file stays CRLF (the ops keep line ends, see "Contract editing").
-  The studio never writes anything else, and never in the directory of a file it does not own.
+  The studio never writes anything else, and never in the directory of a file it does not own. A
+  contract that is a symlink stays one: the file it names is replaced.
 - Requests are handled one at a time; a background thread only recomputes the stamp below.
 
 ### Files
@@ -3889,7 +3907,7 @@ contract, answers `{ "ok": true }`, prints one JSON line to stdout and exits `0`
 `edited` is whether the user changed the proposal, and `changes` are those of the original against
 the final text. `POST /api/review/reject { note }` answers, prints
 `{"decision":"rejected","note":"..","changes":[]}` and exits `1`. After `--timeout` seconds (1800
-by default) with no decision it prints `{"decision":"timeout"}` and exits `1`. A tool error, such as
+by default; a value too large for the clock waits with no end) with no decision it prints `{"decision":"timeout"}` and exits `1`. A tool error, such as
 an unparsable proposal, a port that cannot be bound or a contract that cannot be read, is `2`, as
 everywhere. The two review endpoints are `404` outside review mode.
 
