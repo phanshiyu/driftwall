@@ -382,8 +382,8 @@ contract need not draw every arrow to forbid the wrong direction.
   stack on its own line and says nothing about how the stacks relate. A boundary may be listed in
   more than one chain only if the chains agree: for every two boundaries two chains both list, both
   put the same one above. A chain that puts them the other way is a contract error at its line
-  naming the earlier line: `%% order` on line 14 contradicts the one on line 12: `b` is below `a`
-  there but above it here. Only boundaries two chains share are compared: chains are not merged, so
+  naming the earlier line: `line 14: malformed `%% order` line: contradicts the `%% order` on line 12: `b`
+  is below `a` there but above it here`. Only boundaries two chains share are compared: chains are not merged, so
   `a > b` and `b > c` say nothing about `a` and `c`.
 - Nesting. A listed boundary stands for all its members at any depth (see "Nested boundaries"): a node
   is in the listed boundary that contains it, directly or through inner boundaries, and `%% order:
@@ -1078,7 +1078,8 @@ An op fails, with its index, when:
 ## Ownership
 
 A `.arch` file contains `node: <id>` and, optionally, `scope: here` (comments start with `#`; each
-directive at most once, `node:` is required). It tags its directory and all subdirectories, until a
+directive at most once, `node:` is required; a leading UTF-8 byte order mark is ignored, as in the
+contract). It tags its directory and all subdirectories, until a
 nested `.arch` overrides it. Source files are found by walking the repo with the `ignore` crate, so
 `.gitignore` is honored. `.driftwallignore` (gitignore syntax) adds exclusions. A directory below
 the root that is a real repository (a nested repository, a submodule, or a git worktree such as an
@@ -3569,7 +3570,8 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   targets are spread into lanes 4 px apart, in target id order; the first and the last segment of an
   arrow stay on their ports.
   The stroke grows with the log of the import count when an overlay gives counts, and a merged
-  arrow with more than one site shows the count.
+  arrow with more than one site shows the count, centred on the middle of the arrow so it stays as
+  far from a box as the arrow is.
 - Overlay. With `--built` the drawing shows what the code says: per edge its status and sites (the
   `brief` statuses), per node its budgets as bars (amber from 85 %, red over the limit) and its
   findings, as a count on the node. An edge the code uses and the contract does not declare is drawn
@@ -3615,9 +3617,11 @@ level by level. It is pure and deterministic, and `atlas_svg(atlas, level)` draw
   over the fixed rects, the obstacles being the closed tiles and the visible nodes.
 - Summary. `summary` is `nodes` (all depths inside the boundary), `findings` (summed from the
   overlay) and `worst_meter`: the meter with the highest actual / limit ratio of any node inside, with
-  its node and name, the first by node id on a tie; a limit of 0 counts as 1.
+  its node and name, the first by node id on a tie (a tie is an equal exact ratio; the reported
+  `ratio` is rounded to 3 decimals); a limit of 0 counts as 1.
 - SVG. `atlas_svg` uses the styles of `svg`; a closed tile is a filled box with its title, its node
-  and finding counts and its worst meter. No change to the SVG of `layout`.
+  and finding counts and its worst meter, each line cut with an ellipsis when it is wider than the
+  tile. No change to the SVG of `layout`.
 
 ### Grouped findings (text output)
 
@@ -4048,7 +4052,7 @@ dark override.
   a node shows its connect handle (with a 24 px hit area), and Connect… is in the long-press menu.
   Gestures are pointer events with every finger tracked by id (`gestures.js`), on an SVG with
   `touch-action: none`: one finger pans, with a fling; two fingers pinch about their midpoint
-  (`pinchView`) and carry on as a pan when one lifts; a tap selects; a press of 500 ms selects and
+  (`pinchView`) and carry on as a pan when one lifts; a tap selects (not the touch that lands on a coasting map, which only stops it); a press of 500 ms selects and
   opens the menu; two taps within 320 ms and 36 px rename what is under them or add a node on empty
   space; a drag that starts on the selected node moves it, anywhere else it pans; with a tool in
   hand (the top row menu), the tool's own drag is used. A tile opens when it is nearly the whole

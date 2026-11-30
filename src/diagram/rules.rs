@@ -630,9 +630,11 @@ fn check_order(
     }
     // why: a node's layer comes from the one boundary the chain lists around it, so two nested ones
     // why: listed together would give it two.
+    let listed: BTreeSet<&str> = order.boundaries.iter().map(String::as_str).collect();
+    let nested = nested_pairs(nodes, &listed);
     for outer in &order.boundaries {
         for inner in &order.boundaries {
-            if contains(nodes, outer, inner) {
+            if nested.contains(&(outer.as_str(), inner.as_str())) {
                 return Err(DiagramError::MalformedRule {
                     line: order.line,
                     rule: "order".to_owned(),
@@ -706,13 +708,22 @@ pub(super) fn not_a_boundary(
     }
 }
 
-/// Whether boundary `outer` has boundary `inner` nested inside it, at any depth.
-fn contains(nodes: &BTreeMap<NodeId, NodeInfo>, outer: &str, inner: &str) -> bool {
-    nodes.values().any(|info| {
-        let chain: Vec<&str> = info.boundaries().collect();
-        let at = |id: &str| chain.iter().position(|member| *member == id);
-        matches!((at(outer), at(inner)), (Some(a), Some(b)) if a < b)
-    })
+/// Every `(outer, inner)` of `listed` where `outer` has `inner` nested inside it, at any depth,
+/// found in one walk of the nodes.
+fn nested_pairs<'a>(
+    nodes: &'a BTreeMap<NodeId, NodeInfo>,
+    listed: &BTreeSet<&str>,
+) -> BTreeSet<(&'a str, &'a str)> {
+    let mut pairs = BTreeSet::new();
+    for info in nodes.values() {
+        let chain: Vec<&str> = info.boundaries().filter(|id| listed.contains(id)).collect();
+        for (at, outer) in chain.iter().enumerate() {
+            for inner in chain.iter().skip(at + 1) {
+                pairs.insert((*outer, *inner));
+            }
+        }
+    }
+    pairs
 }
 
 /// No declared edge may join two children of an isolated boundary (see "Isolated boundaries"): the

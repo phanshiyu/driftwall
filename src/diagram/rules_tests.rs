@@ -490,3 +490,25 @@ fn the_tests_line_survives_a_render_round_trip() {
     assert!(rendered.contains("  %% tests: isolated\n"), "{rendered}");
     assert!(parse(&rendered).unwrap().rules.tests_isolated.is_some());
 }
+
+#[test]
+fn a_long_order_chain_parses_fast() {
+    // why: the nesting check once walked every node for every pair of listed boundaries, cubic.
+    let count = 300;
+    let layers: Vec<String> = (0..count)
+        .map(|i| format!("  subgraph b{i}\n    n{i}\n  end\n"))
+        .collect();
+    let chain: Vec<String> = (0..count).map(|i| format!("b{i}")).collect();
+    let src = format!(
+        "flowchart LR\n{}  %% order: {}\n",
+        layers.concat(),
+        chain.join(" > ")
+    );
+    let started = std::time::Instant::now();
+    parse(&src).unwrap();
+    assert!(
+        started.elapsed().as_millis() < 1000,
+        "{:?}",
+        started.elapsed()
+    );
+}

@@ -61,6 +61,7 @@ export function attachGestures(el, hooks) {
   let timer = 0;
   let lastTap = null;
   let fling = 0;
+  let coasting = false;
 
   const local = (ev) => {
     const b = el.getBoundingClientRect();
@@ -82,7 +83,10 @@ export function attachGestures(el, hooks) {
 
   function down(ev) {
     clearTimeout(timer);
-    fingers.set(ev.pointerId, { id: ev.pointerId, ev0: ev, at: local(ev), start: local(ev), t0: performance.now(), moved: false, pressed: false });
+    // why: a touch that lands on a coasting map only stops it; it is not a tap on what is under it.
+    const caught = coasting && fingers.size === 0;
+    coasting = false;
+    fingers.set(ev.pointerId, { id: ev.pointerId, ev0: ev, at: local(ev), start: local(ev), t0: performance.now(), moved: false, pressed: false, caught });
     begin();
     if (fingers.size === 1) {
       const finger = fingers.get(ev.pointerId);
@@ -126,6 +130,7 @@ export function attachGestures(el, hooks) {
   }
 
   function coast(speed) {
+    coasting = true;
     let last = performance.now();
     const step = (now) => {
       const dt = Math.min(32, now - last);
@@ -135,7 +140,10 @@ export function attachGestures(el, hooks) {
       const damp = 0.94 ** (dt / 16);
       speed = { x: speed.x * damp, y: speed.y * damp };
       if (Math.hypot(speed.x, speed.y) > 0.03) fling = requestAnimationFrame(step);
-      else hooks.done();
+      else {
+        coasting = false;
+        hooks.done();
+      }
     };
     fling = requestAnimationFrame(step);
   }
@@ -167,6 +175,7 @@ export function attachGestures(el, hooks) {
       return;
     }
     mode = "idle";
+    if (finger.caught && ev.type === "pointerup" && !finger.moved) return hooks.done();
     if (ev.type !== "pointerup" || finger.pressed || performance.now() - finger.t0 > TAP_MS) return;
     const at = local(ev);
     if (lastTap && performance.now() - lastTap.t < DOUBLE_MS && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_PX) {

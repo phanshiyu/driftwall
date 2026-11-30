@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use super::atlas::{Atlas, AtlasContainer};
 use super::svg::svg_with_notes;
+use super::text;
 use super::{Container, Drawing};
 
 /// Writes `level` of `atlas` as an SVG document; a level past the last one is the last. Same atlas
@@ -91,5 +92,28 @@ fn summary_lines(c: &AtlasContainer) -> Vec<String> {
     if let Some(w) = &s.worst_meter {
         lines.push(format!("{} {} {}/{}", w.node, w.meter, w.actual, w.limit));
     }
-    lines
+    lines.iter().map(|line| fit(line, c.w - 16.0)).collect()
 }
+
+/// `line` at the note size, cut with an ellipsis when it is wider than `max` px, so a note never
+/// runs out of its tile.
+fn fit(line: &str, max: f64) -> String {
+    if text::width(line, NOTE_SIZE, false) <= max {
+        return line.to_owned();
+    }
+    let mut kept = String::new();
+    for c in line.chars() {
+        let mut grown = kept.clone();
+        grown.push(c);
+        grown.push('\u{2026}');
+        if text::width(&grown, NOTE_SIZE, false) > max {
+            break;
+        }
+        kept.push(c);
+    }
+    kept.push('\u{2026}');
+    kept
+}
+
+/// The font size of a note under a title, as the style of `svg` sets it.
+const NOTE_SIZE: f64 = 11.0;

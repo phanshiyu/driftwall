@@ -263,3 +263,51 @@ fn a_test_component_is_test_code() {
     ]);
     assert!(r.imports("a/A.test.svelte").resolved[0].test_only);
 }
+
+#[test]
+fn a_file_of_many_unclosed_braces_is_read_in_linear_time() {
+    // why: each unclosed `{` once scanned to the end of the file, so this took seconds.
+    let started = std::time::Instant::now();
+    for source in [
+        format!(
+            "<script>import './a';</script>\n<div>{}\n",
+            "{".repeat(40_000)
+        ),
+        format!("{}\n", "<a b={".repeat(8_000)),
+    ] {
+        let got = repo(&[("app/ui/Card.svelte", &source), ("app/ui/a.ts", "")])
+            .imports("app/ui/Card.svelte");
+        assert!(got.resolved.len() <= 1);
+    }
+    assert!(
+        started.elapsed().as_millis() < 1500,
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn an_import_after_an_unclosed_brace_is_still_found() {
+    let source = "<div>{ {#await import('./a')}</div>\n";
+    let got =
+        repo(&[("app/ui/Card.svelte", source), ("app/ui/a.ts", "")]).imports("app/ui/Card.svelte");
+    assert_eq!(kinds(&got), [edge(1, "app/ui/a.ts", ImportKind::Runtime)]);
+}
+
+#[test]
+fn a_svelte_file_of_many_elements_is_read_in_linear_time() {
+    // why: every `<style>` or `<script>` once lower-cased the whole file to find its end tag.
+    let started = std::time::Instant::now();
+    let source = format!(
+        "{}\n<p>{{#await import('./a')}}</p>\n",
+        "<style></style>".repeat(6_000)
+    );
+    let got =
+        repo(&[("app/ui/Card.svelte", &source), ("app/ui/a.ts", "")]).imports("app/ui/Card.svelte");
+    assert_eq!(kinds(&got), [edge(2, "app/ui/a.ts", ImportKind::Runtime)]);
+    assert!(
+        started.elapsed().as_millis() < 1500,
+        "{:?}",
+        started.elapsed()
+    );
+}

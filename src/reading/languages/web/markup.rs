@@ -4,6 +4,7 @@
 //! The scanner in `markup` finds the elements, see "Svelte and HTML" in `docs/DESIGN.md`.
 //! A region keeps the positions of the file, so every line is a line of the markup file.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use tree_sitter::{Point, Range};
@@ -143,7 +144,10 @@ fn range_in(source: &str, start: usize, end: usize) -> Range {
 /// so `{#await import('./a')}` and `on:click={() => import('./b')}` are read like a script import.
 fn expression_regions(source: &str) -> Vec<Region> {
     let bytes = source.as_bytes();
+    // why: lower-cased once, not once per element, which was quadratic in the elements.
+    let lower = bytes.to_ascii_lowercase();
     let mut regions = Vec::new();
+    let mut braces = Braces::default();
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
         match byte {
@@ -153,11 +157,11 @@ fn expression_regions(source: &str) -> Vec<Region> {
             {
                 at = find_after(bytes, at, b"-->");
             }
-            b'<' => match raw_element(bytes, at) {
+            b'<' => match raw_element(bytes, &lower, at) {
                 Some(end) => at = end,
                 None => at += 1,
             },
-            b'{' => match closing_brace(bytes, at) {
+            b'{' => match braces.closing(bytes, at) {
                 Some(close) => {
                     regions.extend(expression(source, at + 1, close));
                     at = close + 1;
@@ -172,7 +176,7 @@ fn expression_regions(source: &str) -> Vec<Region> {
 
 /// The offset after the end tag of the `<script>` or `<style>` element that starts at `at`, or
 /// `None` when `at` starts no such element.
-fn raw_element(bytes: &[u8], at: usize) -> Option<usize> {
+fn raw_element(bytes: &[u8], lower: &[u8], at: usize) -> Option<usize> {
     let rest = bytes.get(at + 1..)?;
     let name = ["script", "style"].into_iter().find(|name| {
         rest.get(..name.len())
@@ -181,9 +185,8 @@ fn raw_element(bytes: &[u8], at: usize) -> Option<usize> {
                 .get(name.len())
                 .is_some_and(|next| !next.is_ascii_alphanumeric())
     })?;
-    let lower = bytes.to_ascii_lowercase();
     let close = format!("</{name}");
-    let end = find_after(&lower, at, close.as_bytes());
+    let end = find_after(lower, at, close.as_bytes());
     Some(find_after(bytes, end, b">"))
 }
 
@@ -198,36 +201,53 @@ fn find_after(bytes: &[u8], from: usize, needle: &[u8]) -> usize {
         .map_or(bytes.len(), |found| from + found + needle.len())
 }
 
-/// The offset of the `}` that closes the `{` at `open`, skipping string and template literals, or
-/// `None` when it never closes.
-fn closing_brace(bytes: &[u8], open: usize) -> Option<usize> {
-    let mut depth = 0_usize;
-    let mut at = open;
-    while let Some(&byte) = bytes.get(at) {
-        match byte {
-            b'{' => depth += 1,
-            b'}' => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(at);
-                }
-            }
-            b'\'' | b'"' | b'`' => {
-                at += 1;
-                while let Some(&inner) = bytes.get(at) {
-                    if inner == b'\\' {
-                        at += 1;
-                    } else if inner == byte {
-                        break;
-                    }
-                    at += 1;
-                }
-            }
-            _ => {}
+/// Where each `{` of a markup file closes, found by scans that each record every brace they pass.
+///
+/// why: a file of many unclosed `{` would otherwise scan to the end once per brace, quadratic.
+#[derive(Default)]
+struct Braces {
+    closes: BTreeMap<usize, Option<usize>>,
+}
+
+impl Braces {
+    /// The offset of the `}` that closes the `{` at `open`, skipping string and template literals,
+    /// or `None` when it never closes.
+    fn closing(&mut self, bytes: &[u8], open: usize) -> Option<usize> {
+        if let Some(&known) = self.closes.get(&open) {
+            return known;
         }
-        at += 1;
+        let mut stack = Vec::new();
+        let mut at = open;
+        while let Some(&byte) = bytes.get(at) {
+            match byte {
+                b'{' => stack.push(at),
+                b'}' => {
+                    let Some(start) = stack.pop() else { break };
+                    self.closes.insert(start, Some(at));
+                    if start == open {
+                        return Some(at);
+                    }
+                }
+                b'\'' | b'"' | b'`' => {
+                    at += 1;
+                    while let Some(&inner) = bytes.get(at) {
+                        if inner == b'\\' {
+                            at += 1;
+                        } else if inner == byte {
+                            break;
+                        }
+                        at += 1;
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        for start in stack {
+            self.closes.insert(start, None);
+        }
+        None
     }
-    None
 }
 
 /// The region of the expression between `start` and `end` of `source` when it calls `import(`,

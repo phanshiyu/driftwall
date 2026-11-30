@@ -263,7 +263,8 @@ fn write_edge(out: &mut String, edge: &DrawnEdge) {
     );
 }
 
-/// The count of an arrow with more than one site, and the cross of a denied one.
+/// The count of an arrow with more than one site, and the cross of a denied one. The count is
+/// centred on the line (its halo cuts the line), so it stays as far from a node as the line is.
 fn write_mark(out: &mut String, edge: &DrawnEdge) {
     let (x, y) = (edge.label.x, edge.label.y);
     if edge.status == "denied" {
@@ -285,7 +286,7 @@ fn write_mark(out: &mut String, edge: &DrawnEdge) {
             out,
             r#"<text class="cnt" x="{}" y="{}" text-anchor="middle">{}</text>"#,
             fixed(x),
-            fixed(y - 6.0),
+            fixed(y + 4.0),
             edge.count
         );
     }

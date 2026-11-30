@@ -18,8 +18,9 @@ false edges. Defects found and fixed on the way include: whole source trees coll
 node; Svelte, Swift and shell code passing unread and unreported; generated files reported as
 missing imports; Vite roots and aliases; tsconfig references and workspaces; Python namespace
 directories mistaken for first-party packages; Rust test modules, `use super::*` and `#[path]`; and
-file references through `new URL(..., import.meta.url)`. Tagless `init` on driftwall itself
-rediscovers its hand-written contract exactly (9 nodes, 19 edges).
+file references through `new URL(..., import.meta.url)`. When these rounds ended, tagless `init` on driftwall itself
+rediscovered its hand-written contract exactly (9 nodes, 19 edges); the contract has grown since
+(see the README for its present size) and that count is a snapshot, not a promise.
 
 ## Phase 2: designed contracts
 

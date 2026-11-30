@@ -65,16 +65,38 @@ pub struct Position {
 /// The [`Position`] of the byte offset `byte` in `source`. An offset past the end is the end.
 #[must_use]
 pub fn position(source: &str, byte: usize) -> Position {
-    let before = source.as_bytes().get(..byte).unwrap_or(source.as_bytes());
-    let row = before.split(|&b| b == b'\n').count().saturating_sub(1);
-    let line_start = before
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |newline| newline + 1);
-    Position {
-        byte: before.len(),
-        row,
-        column: before.len() - line_start,
+    Lines::new(source).position(byte)
+}
+
+/// The line starts of a source, so that many positions cost one pass over it, not one each.
+struct Lines<'a> {
+    source: &'a [u8],
+    newlines: Vec<usize>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(source: &'a str) -> Self {
+        let source = source.as_bytes();
+        let newlines = source
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &b)| (b == b'\n').then_some(at))
+            .collect();
+        Self { source, newlines }
+    }
+
+    fn position(&self, byte: usize) -> Position {
+        let byte = byte.min(self.source.len());
+        let row = self.newlines.partition_point(|&newline| newline < byte);
+        let line_start = row
+            .checked_sub(1)
+            .and_then(|previous| self.newlines.get(previous))
+            .map_or(0, |newline| newline + 1);
+        Position {
+            byte,
+            row,
+            column: byte - line_start,
+        }
     }
 }
 
@@ -92,6 +114,7 @@ pub fn has_script(source: &str) -> bool {
 #[must_use]
 pub fn scan(source: &str, braces: bool, wanted: &[&str]) -> Vec<Tag> {
     let bytes = source.as_bytes();
+    let lines = Lines::new(source);
     let mut tags = Vec::new();
     let mut at = 0;
     while let Some(lt) = find(bytes, at, b'<') {
@@ -110,8 +133,8 @@ pub fn scan(source: &str, braces: bool, wanted: &[&str]) -> Vec<Tag> {
                     let close = find_end_tag(bytes, open.end, &open.name).unwrap_or(bytes.len());
                     if open.name == "script" {
                         text = Some(Text {
-                            start: position(source, open.end),
-                            end: position(source, close),
+                            start: lines.position(open.end),
+                            end: lines.position(close),
                         });
                     }
                     at = after(bytes, close, b'>');
@@ -121,7 +144,7 @@ pub fn scan(source: &str, braces: bool, wanted: &[&str]) -> Vec<Tag> {
                         name: open.name,
                         attributes: open.attributes,
                         start: lt,
-                        line: u32::try_from(position(source, lt).row)
+                        line: u32::try_from(lines.position(lt).row)
                             .map_or(u32::MAX, |row| row.saturating_add(1)),
                         text,
                     });
@@ -480,5 +503,24 @@ mod tests {
             }
         );
         assert_eq!(position(source, 99).byte, source.len());
+    }
+
+    #[test]
+    fn many_elements_in_one_long_line_are_scanned_in_linear_time() {
+        // why: each tag once counted the lines before it from the start of the file, quadratic.
+        let source = "<script></script>".repeat(5_000);
+        let started = std::time::Instant::now();
+        let tags = scan(&source, false, &["script"]);
+        assert_eq!(tags.len(), 5_000);
+        assert!(
+            started.elapsed().as_millis() < 1000,
+            "{:?}",
+            started.elapsed()
+        );
+        let lines = "<script>\n</script>\n".repeat(3);
+        let tags = scan(&lines, false, &["script"]);
+        assert_eq!(tags[2].line, 5);
+        assert_eq!(tags[2].text.unwrap().end.row, 5);
+        assert_eq!(tags[2].text.unwrap().end.column, 0);
     }
 }

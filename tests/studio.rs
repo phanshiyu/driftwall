@@ -716,3 +716,20 @@ fn a_proposal_may_come_from_stdin() {
         r#"{"decision":"timeout"}"#
     );
 }
+
+#[test]
+fn a_missing_contract_is_named_with_the_os_reason_like_every_other_command() {
+    let dir = repo();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_driftwall"))
+        .args(["studio", "--no-open", "--contract", "nope.mmd"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("cannot read the contract nope.mmd")
+            && stderr.contains("No such file or directory"),
+        "{stderr}"
+    );
+}

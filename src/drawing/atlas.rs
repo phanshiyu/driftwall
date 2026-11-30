@@ -209,6 +209,8 @@ fn with_summary(tree: &Tree, c: Container, nodes: &[NodeBox]) -> AtlasContainer 
         findings: 0,
         worst_meter: None,
     };
+    // why: ties are judged on the exact share; the ratio a tile reports is rounded for show.
+    let mut worst_share = f64::NEG_INFINITY;
     if let Some(at) = at {
         for node in nodes {
             let inside = tree
@@ -221,15 +223,16 @@ fn with_summary(tree: &Tree, c: Container, nodes: &[NodeBox]) -> AtlasContainer 
             summary.nodes += 1;
             summary.findings += node.findings;
             for meter in &node.meters {
-                let ratio = ratio(meter.actual, meter.limit);
+                let share = num(meter.actual) / num(meter.limit.max(1));
                 // why: nodes come by id, so on a tie the first one stays.
-                if summary.worst_meter.as_ref().is_none_or(|w| ratio > w.ratio) {
+                if share > worst_share {
+                    worst_share = share;
                     summary.worst_meter = Some(WorstMeter {
                         node: node.id.clone(),
                         meter: meter.name.clone(),
                         actual: meter.actual,
                         limit: meter.limit,
-                        ratio,
+                        ratio: ratio(meter.actual, meter.limit),
                     });
                 }
             }

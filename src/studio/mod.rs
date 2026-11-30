@@ -127,8 +127,15 @@ pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioE
     let review = if let Some(text) = &options.proposal {
         Some(start_review(options, text, original)?)
     } else {
-        let text = original
-            .ok_or_else(|| unreadable(std::io::Error::from(std::io::ErrorKind::NotFound)))?;
+        // why: the read that found nothing is repeated for its own message, `No such file or
+        // why: directory (os error 2)`, which every other command prints, not the bare kind's.
+        let text = original.ok_or_else(|| {
+            unreadable(
+                std::fs::read_to_string(&path)
+                    .err()
+                    .unwrap_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound)),
+            )
+        })?;
         crate::lint::parse_contract(&text, &options.contract)?;
         None
     };

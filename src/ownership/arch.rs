@@ -42,6 +42,8 @@ pub fn parse(file: &Path, contents: &str) -> Result<ArchTag, OwnershipError> {
 
     let mut found: Option<(Tag, String, u32)> = None;
     let mut scope: Option<Scope> = None;
+    // why: editors on Windows write a BOM; the contract and the baseline accept one too.
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
     for (index, text) in contents.lines().enumerate() {
         let line = u32::try_from(index.saturating_add(1)).unwrap_or(u32::MAX);
         let trimmed = text.trim();
@@ -112,6 +114,13 @@ mod tests {
         let long = "x".repeat(100_000);
         let (_, problem) = problem_of(&format!("node: a\n{long}\n"));
         assert!(problem.to_string().len() < 1000);
+    }
+
+    #[test]
+    fn a_leading_bom_is_accepted() {
+        let tag = parse(Path::new(".arch"), "\u{feff}node: billing\n").unwrap();
+        assert_eq!(tag.tag, Tag::Node(NodeId::new("billing").unwrap()));
+        assert_eq!(tag.line, 1);
     }
 
     #[test]

@@ -202,3 +202,25 @@ test("a long id in the outline shrinks with an ellipsis instead of pushing the r
   assert.match(rule, /text-overflow:\s*ellipsis/);
   assert.match(rule, /min-width:\s*0/);
 });
+
+test("a touch that catches a coasting map stops it and is not a tap", () => {
+  const frames = [];
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  globalThis.cancelAnimationFrame = () => { frames.length = 0; };
+  const listeners = {};
+  const el = { addEventListener: (name, fn) => (listeners[name] = fn), getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const taps = [];
+  const g = attachGestures(el, { view: () => ({ k: 1, x: 0, y: 0 }), setView() {}, limits: () => ({ min: 0.05, max: 24 }), done() {}, tap: (e) => taps.push(e), longPress() {}, doubleTap() {}, takeover: () => false });
+  const ev = (x, y, type) => ({ pointerId: 1, clientX: x, clientY: y, type });
+  g.down(ev(100, 100, "pointerdown"));
+  listeners.pointermove(ev(140, 100, "pointermove"));
+  listeners.pointermove(ev(200, 100, "pointermove"));
+  listeners.pointerup(ev(200, 100, "pointerup"));
+  assert.equal(frames.length, 1, "the map coasts after a fast flick");
+  g.down(ev(150, 150, "pointerdown"));
+  listeners.pointerup(ev(150, 150, "pointerup"));
+  assert.equal(taps.length, 0, "the touch that stopped the coast selects nothing");
+  g.down(ev(150, 150, "pointerdown"));
+  listeners.pointerup(ev(150, 150, "pointerup"));
+  assert.equal(taps.length, 1, "the next tap is a tap");
+});
