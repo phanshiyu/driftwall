@@ -171,10 +171,14 @@ fn render_json_with(
 
 /// A path with `/` separators regardless of platform.
 fn slash_path(path: &Path) -> String {
-    path.components()
+    let rooted = path.has_root();
+    let body = path
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::RootDir))
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
-        .join("/")
+        .join("/");
+    if rooted { format!("/{body}") } else { body }
 }
 
 #[cfg(test)]
@@ -183,6 +187,12 @@ mod tests {
 
     use super::*;
     use crate::code::{Exclusion, MapSite};
+
+    #[test]
+    fn an_absolute_path_keeps_one_leading_slash() {
+        assert_eq!(slash_path(Path::new("/tmp/app/x.rs")), "/tmp/app/x.rs");
+        assert_eq!(slash_path(Path::new("src/x.rs")), "src/x.rs");
+    }
 
     fn render_json(file: &str, located: &Located) -> Result<String, ReportError> {
         render_json_with(file, located, &[])

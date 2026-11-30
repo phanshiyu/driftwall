@@ -25,7 +25,9 @@ pub enum PictureError {
     NotABoundary(String),
     /// A marker line has arguments other than `--depth N`, `--focus BOUNDARY`, `--short-labels` and
     /// `--built`.
-    #[error("line {line}: unknown arguments in the marker: `{args}`")]
+    #[error(
+        "line {line}: the marker takes `--depth N` or `--focus B` (not both), `--short-labels` and `--built`, each at most once, not `{args}`"
+    )]
     BadMarker {
         /// Line of the marker.
         line: u32,
@@ -57,6 +59,15 @@ pub enum PictureError {
         line: u32,
         /// Line of the open block.
         first: u32,
+    },
+    /// A picture that cannot be drawn for the block that starts on `line` of a Markdown file.
+    #[error("line {line}")]
+    InBlock {
+        /// Line of the start marker.
+        line: u32,
+        /// Why the picture cannot be drawn.
+        #[source]
+        cause: Box<Self>,
     },
     /// A Markdown file with no block at all.
     #[error("no `<!-- driftwall render -->` block")]

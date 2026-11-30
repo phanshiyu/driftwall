@@ -9,9 +9,78 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// has no outgoing edge, so it is on no cycle. Ties between shortest cycles go to the smallest
 /// next vertex at every step, so the answer depends on the graph alone.
 pub(super) fn find_cycle(graph: &BTreeMap<String, BTreeSet<String>>) -> Option<Vec<String>> {
+    let cyclic = on_a_cycle(graph);
     graph
         .keys()
+        .filter(|start| cyclic.contains(start.as_str()))
         .find_map(|start| shortest_cycle_through(graph, start))
+}
+
+/// The vertices that share a strongly connected component with another vertex: exactly those on a
+/// cycle (a self edge is no cycle here). One pass of Tarjan's algorithm, kept off the call stack,
+/// so a long chain costs the size of the graph and not a search from every vertex.
+fn on_a_cycle(graph: &BTreeMap<String, BTreeSet<String>>) -> BTreeSet<&str> {
+    type Targets<'g> = std::iter::Flatten<std::option::IntoIter<&'g BTreeSet<String>>>;
+    let mut index: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut low: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut open: Vec<&str> = Vec::new();
+    let mut stacked: BTreeSet<&str> = BTreeSet::new();
+    let mut cyclic: BTreeSet<&str> = BTreeSet::new();
+    for root in graph.keys() {
+        if index.contains_key(root.as_str()) {
+            continue;
+        }
+        let mut walk: Vec<(&str, Targets<'_>)> = Vec::new();
+        let next_index = index.len();
+        index.insert(root, next_index);
+        low.insert(root, next_index);
+        open.push(root);
+        stacked.insert(root);
+        walk.push((root, graph.get(root).into_iter().flatten()));
+        while let Some((vertex, targets)) = walk.last_mut() {
+            let vertex = *vertex;
+            if let Some(next) = targets.next() {
+                let next = next.as_str();
+                if next == vertex {
+                    continue;
+                }
+                if let Some(&seen) = index.get(next) {
+                    if stacked.contains(next) {
+                        let lowest = low.get(vertex).copied().unwrap_or(0).min(seen);
+                        low.insert(vertex, lowest);
+                    }
+                } else {
+                    let at = index.len();
+                    index.insert(next, at);
+                    low.insert(next, at);
+                    open.push(next);
+                    stacked.insert(next);
+                    walk.push((next, graph.get(next).into_iter().flatten()));
+                }
+                continue;
+            }
+            walk.pop();
+            let mine = low.get(vertex).copied().unwrap_or(0);
+            if let Some((parent, _)) = walk.last() {
+                let lowest = low.get(parent).copied().unwrap_or(0).min(mine);
+                low.insert(parent, lowest);
+            }
+            if mine == index.get(vertex).copied().unwrap_or(usize::MAX) {
+                let mut component = Vec::new();
+                while let Some(member) = open.pop() {
+                    stacked.remove(member);
+                    component.push(member);
+                    if member == vertex {
+                        break;
+                    }
+                }
+                if component.len() > 1 {
+                    cyclic.extend(component);
+                }
+            }
+        }
+    }
+    cyclic
 }
 
 /// The shortest cycle that starts and ends at `start`, found by breadth first search.
@@ -68,6 +137,20 @@ mod tests {
 
     fn cycle(edges: &[(&str, &str)]) -> Option<Vec<String>> {
         find_cycle(&graph(edges))
+    }
+
+    #[test]
+    fn a_long_chain_is_checked_in_linear_time() {
+        let edges: Vec<(String, String)> = (0..40_000)
+            .map(|i| (format!("n{i:06}"), format!("n{:06}", i + 1)))
+            .collect();
+        let pairs: Vec<(&str, &str)> = edges
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let started = std::time::Instant::now();
+        assert_eq!(cycle(&pairs), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

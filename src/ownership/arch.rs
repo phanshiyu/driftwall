@@ -54,16 +54,13 @@ pub fn parse(file: &Path, contents: &str) -> Result<ArchTag, OwnershipError> {
             }
             let value = value.trim();
             if value != SCOPE_HERE {
-                return Err(fail(line, ArchProblem::InvalidScope(value.to_owned())));
+                return Err(fail(line, ArchProblem::InvalidScope(excerpt(value))));
             }
             scope = Some(Scope::Here);
             continue;
         }
         let Some(value) = trimmed.strip_prefix("node:") else {
-            return Err(fail(
-                line,
-                ArchProblem::UnrecognisedLine(trimmed.to_owned()),
-            ));
+            return Err(fail(line, ArchProblem::UnrecognisedLine(excerpt(trimmed))));
         };
         if found.is_some() {
             return Err(fail(line, ArchProblem::DuplicateNode));
@@ -81,6 +78,20 @@ pub fn parse(file: &Path, contents: &str) -> Result<ArchTag, OwnershipError> {
     })
 }
 
+/// The most characters of a file line an error message repeats.
+const EXCERPT: usize = 200;
+
+/// `text` for an error message, cut after [`EXCERPT`] characters so one very long line cannot make
+/// the message as long as the file.
+fn excerpt(text: &str) -> String {
+    if text.chars().nth(EXCERPT).is_some() {
+        let head: String = text.chars().take(EXCERPT).collect();
+        format!("{head}...")
+    } else {
+        text.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +105,13 @@ mod tests {
             }
             other => panic!("expected InvalidArch, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_very_long_unrecognised_line_is_cut_in_the_message() {
+        let long = "x".repeat(100_000);
+        let (_, problem) = problem_of(&format!("node: a\n{long}\n"));
+        assert!(problem.to_string().len() < 1000);
     }
 
     #[test]

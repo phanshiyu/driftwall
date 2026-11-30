@@ -6,6 +6,10 @@
 
 ### Fixed
 
+- A `%% map` glob with many `**` segments, a `tsconfig` `include` or workspace pattern with many `*`, and a `%% no-cycles` check on a long chain of nodes no longer take exponential or quadratic time (30 000 nodes: minutes, now under a second).
+- A debt baseline written for a file whose name has a line break, a tab, a backslash or an edge space reads back as written (such keys are escaped); before, `lint --baseline` failed with exit 2 on the file `--write-baseline` had just written.
+- `render --update` and `--check` name the marker's line when a depth is 0 or a focus is unknown, and say what a marker takes when an argument repeats or clashes; `studio` names a contract it cannot find; an error about a very long line (a contract, an `.arch` file, a baseline) cuts the echoed text instead of repeating megabytes.
+- `init --style <id>` for a style that does not apply draws solid the arrows the code realises, so `lint` right after it has no `planned-realized`; `where <absolute path>` prints one leading slash; shell `builtin source`, `builtin .` and `command .` / `command source` are read as imports.
 - Python: `from . import sub` of a namespace directory is no longer an `unresolved-import`; a package directory beats a module file of the same name, as in CPython; `__all__ += [..]`, `.extend([..])` and `.append("x")` with literals extend `__all__`; a name re-exported by two `from .x import n` statements is followed to neither.
 - Shell: `source -- ./b.sh` and `. -- ./b.sh` read `--` as the end of options, not as the path.
 - Rust: `include_str!`, `include_bytes!` and `include!` with a computed path are a skipped reference (`dynamic-specifier`), not silent.

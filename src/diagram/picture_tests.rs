@@ -440,12 +440,33 @@ fn a_malformed_file_is_an_error_naming_the_line() {
     }
     assert_eq!(
         synced(&format!("<!-- driftwall render --depth 0 -->\n{end}")),
-        Err(PictureError::ZeroDepth)
+        Err(PictureError::InBlock {
+            line: 1,
+            cause: Box::new(PictureError::ZeroDepth)
+        })
     );
     assert_eq!(
         synced(&format!("<!-- driftwall render --focus nope -->\n{end}")),
-        Err(PictureError::UnknownBoundary("nope".to_owned()))
+        Err(PictureError::InBlock {
+            line: 1,
+            cause: Box::new(PictureError::UnknownBoundary("nope".to_owned()))
+        })
     );
+}
+
+#[test]
+fn a_repeated_or_clashing_marker_argument_says_what_a_marker_takes() {
+    let end = "<!-- driftwall render end -->\n";
+    for args in [
+        "--depth 1 --depth 2",
+        "--depth 1 --focus a",
+        "--built --built",
+    ] {
+        let md = format!("<!-- driftwall render {args} -->\n{end}");
+        let message = synced(&md).unwrap_err().to_string();
+        assert!(message.contains("at most once"), "{args}: {message}");
+        assert!(!message.contains("unknown"), "{args}: {message}");
+    }
 }
 
 const LAYERS: &str = "flowchart LR

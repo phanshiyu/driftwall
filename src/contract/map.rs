@@ -170,16 +170,33 @@ fn has_wildcard(segment: &str) -> bool {
 }
 
 fn match_segments(pattern: &[&str], path: &[&str]) -> bool {
-    match pattern.split_first() {
-        None => path.is_empty(),
-        Some((&"**", rest)) => (0..=path.len()).any(|skip| {
-            path.get(skip..)
-                .is_some_and(|tail| match_segments(rest, tail))
-        }),
-        Some((segment, rest)) => path
-            .split_first()
-            .is_some_and(|(head, tail)| match_name(segment, head) && match_segments(rest, tail)),
+    // why: `reach[j]` holds when the pattern consumed so far can have matched `path[..j]`, so a
+    // why: run of `**` costs one pass instead of every way to split the path between them.
+    let mut reach = vec![false; path.len() + 1];
+    if let Some(first) = reach.first_mut() {
+        *first = true;
     }
+    for segment in pattern {
+        let mut next = vec![false; path.len() + 1];
+        if *segment == "**" {
+            let mut open = false;
+            for (slot, was) in next.iter_mut().zip(&reach) {
+                open |= *was;
+                *slot = open;
+            }
+        } else {
+            for (i, head) in path.iter().enumerate() {
+                if reach.get(i).copied().unwrap_or(false)
+                    && match_name(segment, head)
+                    && let Some(slot) = next.get_mut(i + 1)
+                {
+                    *slot = true;
+                }
+            }
+        }
+        reach = next;
+    }
+    reach.last().copied().unwrap_or(false)
 }
 
 /// Whether `name` fits `pattern`, where `*` is any run of characters and `?` one character.
@@ -389,6 +406,15 @@ mod tests {
         assert!(!hit("src/*.ts", "src/a.rs"));
         assert!(hit("src/a?.ts", "src/ab.ts"));
         assert!(!hit("src/a?.ts", "src/a.ts"));
+    }
+
+    #[test]
+    fn many_double_stars_do_not_blow_up_on_a_miss() {
+        let pattern = format!("{}x.ts", "**/".repeat(30));
+        let path = format!("{}y.ts", "d/".repeat(40));
+        let started = std::time::Instant::now();
+        assert!(!hit(&pattern, &path));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

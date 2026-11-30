@@ -59,37 +59,60 @@ pub fn covers(pattern: &str, path: &Path) -> bool {
         })
 }
 
-fn match_segments(pattern: &[&str], path: &[&str]) -> bool {
-    match pattern.split_first() {
-        None => path.is_empty(),
-        Some((&"**", rest)) => (0..=path.len()).any(|skip| {
-            path.get(skip..)
-                .is_some_and(|tail| match_segments(rest, tail))
-        }),
-        Some((segment, rest)) => path
-            .split_first()
-            .is_some_and(|(head, tail)| match_segment(segment, head) && match_segments(rest, tail)),
+/// Runs the pattern items over `text` once, keeping the set of text positions the items so far
+/// can reach, so the cost is items times text and a pattern of many wildcards cannot blow up.
+/// `any` says whether an item spans any run of the text; `one` whether an item fits one element.
+fn reach<T, P>(
+    pattern: &[P],
+    text: &[T],
+    any: impl Fn(&P) -> bool,
+    one: impl Fn(&P, &T) -> bool,
+) -> bool {
+    let mut reached = vec![false; text.len() + 1];
+    if let Some(first) = reached.first_mut() {
+        *first = true;
     }
+    for item in pattern {
+        let mut next = vec![false; text.len() + 1];
+        if any(item) {
+            let mut open = false;
+            for (slot, was) in next.iter_mut().zip(&reached) {
+                open |= *was;
+                *slot = open;
+            }
+        } else {
+            for (i, element) in text.iter().enumerate() {
+                if reached.get(i).copied().unwrap_or(false)
+                    && one(item, element)
+                    && let Some(slot) = next.get_mut(i + 1)
+                {
+                    *slot = true;
+                }
+            }
+        }
+        reached = next;
+    }
+    reached.last().copied().unwrap_or(false)
+}
+
+fn match_segments(pattern: &[&str], path: &[&str]) -> bool {
+    reach(
+        pattern,
+        path,
+        |segment| *segment == "**",
+        |segment, head| match_segment(segment, head),
+    )
 }
 
 fn match_segment(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = text.chars().collect();
-    match_chars(&pattern, &text)
-}
-
-fn match_chars(pattern: &[char], text: &[char]) -> bool {
-    match pattern.split_first() {
-        None => text.is_empty(),
-        Some(('*', rest)) => (0..=text.len())
-            .any(|skip| text.get(skip..).is_some_and(|tail| match_chars(rest, tail))),
-        Some(('?', rest)) => text
-            .split_first()
-            .is_some_and(|(_, tail)| match_chars(rest, tail)),
-        Some((expected, rest)) => text
-            .split_first()
-            .is_some_and(|(found, tail)| found == expected && match_chars(rest, tail)),
-    }
+    reach(
+        &pattern,
+        &text,
+        |symbol| *symbol == '*',
+        |symbol, found| *symbol == '?' || symbol == found,
+    )
 }
 
 #[cfg(test)]
@@ -109,6 +132,17 @@ mod tests {
         assert!(!is("src/*.ts", "src/a.tsx"));
         assert!(is("a*c", "abbc"));
         assert!(is("a*c", "ac"));
+    }
+
+    #[test]
+    fn a_pattern_of_many_wildcards_stays_fast_on_a_miss() {
+        let started = std::time::Instant::now();
+        assert!(!is(
+            &format!("{}x.ts", "**/".repeat(30)),
+            &format!("{}y.ts", "d/".repeat(40))
+        ));
+        assert!(!is(&format!("{}b", "a*".repeat(30)), &"a".repeat(60)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

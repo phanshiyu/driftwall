@@ -319,8 +319,8 @@ impl Parser {
         };
         let mut globs = Vec::new();
         for raw in list.split(',') {
-            let glob =
-                MapGlob::parse(raw).map_err(|e| malformed(format!("`{}`: {e}", raw.trim())))?;
+            let glob = MapGlob::parse(raw)
+                .map_err(|e| malformed(format!("`{}`: {e}", excerpt(raw.trim()))))?;
             let key = glob.normalized();
             if let Some(first_line) = self.map_globs.get(&key) {
                 return Err(DiagramError::DuplicateMapGlob {
@@ -652,15 +652,29 @@ fn check_header(text: &str, line: u32) -> Result<(), DiagramError> {
         (Some("flowchart"), Some(direction), None) if DIRECTIONS.contains(&direction) => Ok(()),
         _ => Err(DiagramError::BadHeader {
             line,
-            found: text.to_owned(),
+            found: excerpt(text),
         }),
+    }
+}
+
+/// The most characters of a source line an error message repeats.
+const EXCERPT: usize = 200;
+
+/// `text` for an error message: cut after [`EXCERPT`] characters, so one very long line cannot make
+/// a message as long as the file.
+fn excerpt(text: &str) -> String {
+    if text.chars().nth(EXCERPT).is_some() {
+        let head: String = text.chars().take(EXCERPT).collect();
+        format!("{head}...")
+    } else {
+        text.to_owned()
     }
 }
 
 fn unsupported(text: &str, line: u32) -> DiagramError {
     DiagramError::Unsupported {
         line,
-        statement: text.to_owned(),
+        statement: excerpt(text),
     }
 }
 
@@ -737,6 +751,19 @@ mod tests {
         let err = parse(src).unwrap_err();
         let line = err.line();
         (err, line)
+    }
+
+    #[test]
+    fn an_error_message_does_not_repeat_a_very_long_line() {
+        let long = "x".repeat(100_000);
+        for src in [
+            format!("{long}\n"),
+            format!("flowchart LR\na[\"a\"]\n{long}!\n"),
+            format!("flowchart LR\na[\"a\"]\n%% map a: {long}*[\n"),
+        ] {
+            let message = parse(&src).unwrap_err().to_string();
+            assert!(message.len() < 1000, "{} bytes", message.len());
+        }
     }
 
     #[test]

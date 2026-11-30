@@ -120,6 +120,15 @@ pub const SHELL: &str = r#"
   argument: (_) @specifier
   (#eq? @options "--")
   (#any-of? @callee "source" "."))
+(command
+  name: (command_name (word) @wrapper)
+  .
+  argument: (word) @callee
+  .
+  argument: (_) @specifier
+  (#not-eq? @specifier "--")
+  (#any-of? @wrapper "builtin" "command")
+  (#any-of? @callee "source" "."))
 "#;
 
 /// JavaScript and JSX.

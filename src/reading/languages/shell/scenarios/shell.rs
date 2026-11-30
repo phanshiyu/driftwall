@@ -305,7 +305,24 @@ source helper.sh\n\
 EOF\n\
 command source helper.sh\n\
 . helper.sh extra arguments\n";
-    assert_eq!(run(text), [edge(14, "scripts/helper.sh")]);
+    assert_eq!(
+        run(text),
+        [edge(13, "scripts/helper.sh"), edge(14, "scripts/helper.sh")]
+    );
+}
+
+#[test]
+fn builtin_and_command_before_source_or_dot_are_still_an_import() {
+    assert_eq!(
+        run(
+            "builtin source ./helper.sh\nbuiltin . ./sub/deep.sh\ncommand . top.sh\nbuiltin echo helper.sh\n"
+        ),
+        [
+            edge(1, "scripts/helper.sh"),
+            edge(2, "scripts/sub/deep.sh"),
+            edge(3, "top.sh"),
+        ]
+    );
 }
 
 #[test]

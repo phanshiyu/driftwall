@@ -120,6 +120,7 @@ mod witness {
         Unclosed,
         StrayEnd,
         Nested,
+        InBlock,
         NoBlock,
     );
     // why: `EditError` is a struct, so the enum macro's `match` does not fit; its one shape is the list.
@@ -419,6 +420,10 @@ mod witness {
                 Self::Unclosed { line: 1 },
                 Self::StrayEnd { line: 1 },
                 Self::Nested { line: 3, first: 1 },
+                Self::InBlock {
+                    line: 1,
+                    cause: Box::new(Self::ZeroDepth),
+                },
                 Self::NoBlock,
             ]
         }
@@ -569,7 +574,10 @@ mod witness {
     impl Build for StudioError {
         fn build() -> Vec<Self> {
             vec![
-                Self::Read(io_error()),
+                Self::Read {
+                    path: "architecture.mmd".into(),
+                    source: io_error(),
+                },
                 Self::Contract(LintError::Ownership(ownership_error())),
                 Self::Proposal(diagram_error()),
                 Self::Scan("the cause".to_owned()),

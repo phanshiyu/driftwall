@@ -179,13 +179,18 @@ fn measure(repository: &mut Repository, style: &'static Style) -> Result<Measure
             }
             Err(error) => return Err(error),
         };
-        if !applies(own_roles(globs.keys(), container_of(style), modules.len())) {
+        let fits = applies(own_roles(globs.keys(), container_of(style), modules.len()));
+        if !fits && repository.sources().is_empty() {
             return Ok(Measured {
                 text: design.text(&dotted),
                 fit: fit_of(style, &globs, None),
             });
         }
-        let design = design.with_modules(modules);
+        let design = if fits {
+            design.with_modules(modules)
+        } else {
+            design
+        };
         let first = observe(repository, &design.text(&dotted))?;
         let realised: BTreeSet<String> = first
             .report
@@ -195,9 +200,13 @@ fn measure(repository: &mut Repository, style: &'static Style) -> Result<Measure
             .map(|found| found.key.clone())
             .collect();
         let text = design.text(&realised);
-        let second = observe(repository, &text)?;
+        let scored = if fits {
+            Some(observe(repository, &text)?)
+        } else {
+            None
+        };
         return Ok(Measured {
-            fit: fit_of(style, &globs, Some(&second)),
+            fit: fit_of(style, &globs, scored.as_ref()),
             text,
         });
     }

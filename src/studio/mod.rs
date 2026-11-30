@@ -80,8 +80,14 @@ pub struct Finished {
 #[derive(Debug, Error)]
 pub enum StudioError {
     /// The contract file cannot be read.
-    #[error("cannot read the contract")]
-    Read(#[source] std::io::Error),
+    #[error("cannot read the contract {}", path.display())]
+    Read {
+        /// The contract file.
+        path: std::path::PathBuf,
+        /// Why it cannot be read.
+        #[source]
+        source: std::io::Error,
+    },
     /// The contract on disk does not scan.
     #[error(transparent)]
     Contract(#[from] LintError),
@@ -113,12 +119,16 @@ pub enum StudioError {
 /// a listener failure.
 pub fn run(options: &Options, renderers: &Renderers) -> Result<Finished, StudioError> {
     let path = options.root.join(&options.contract);
-    let original = disk::read(&path).map_err(StudioError::Read)?;
+    let unreadable = |source| StudioError::Read {
+        path: options.contract.clone(),
+        source,
+    };
+    let original = disk::read(&path).map_err(unreadable)?;
     let review = if let Some(text) = &options.proposal {
         Some(start_review(options, text, original)?)
     } else {
         let text = original
-            .ok_or_else(|| StudioError::Read(std::io::Error::from(std::io::ErrorKind::NotFound)))?;
+            .ok_or_else(|| unreadable(std::io::Error::from(std::io::ErrorKind::NotFound)))?;
         crate::lint::parse_contract(&text, &options.contract)?;
         None
     };

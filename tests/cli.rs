@@ -510,3 +510,24 @@ fn where_output_is_identical_across_runs() {
     let second = locate(&dir, "a/inner/deep/lib.ts", &["--format", "json"]);
     assert_eq!(stdout(&first), stdout(&second));
 }
+
+#[test]
+fn where_prints_an_absolute_path_with_one_leading_slash() {
+    let dir = repo(&where_files());
+    let file = dir.path().join("a/main.ts");
+    let file = file.to_str().unwrap();
+    let output = locate(&dir, file, &[]);
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(out.starts_with(&format!("{file}: ")), "{out}");
+    assert!(!out.starts_with("//"), "{out}");
+}
+
+#[test]
+fn studio_names_the_contract_it_cannot_find() {
+    let dir = repo(&[]);
+    let output = run_on("studio", dir.path(), &["--no-open"]);
+    assert_eq!(code(&output), 2);
+    let err = stderr(&output);
+    assert!(err.contains("architecture.mmd"), "{err}");
+}

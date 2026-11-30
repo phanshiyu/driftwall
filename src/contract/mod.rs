@@ -32,11 +32,21 @@ pub const DEFAULT_CONTRACT: &str = "architecture.mmd";
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ModelError {
     /// A node identifier did not match `[A-Za-z][A-Za-z0-9_-]*`.
-    #[error("invalid node id `{0}`: expected [A-Za-z][A-Za-z0-9_-]*")]
+    #[error("invalid node id `{}`: expected [A-Za-z][A-Za-z0-9_-]*", clipped(.0))]
     InvalidNodeId(String),
     /// A node id prefix did not match `[A-Za-z][A-Za-z0-9_-]*-`.
-    #[error("invalid node id prefix `{0}`: expected [A-Za-z][A-Za-z0-9_-]*-")]
+    #[error("invalid node id prefix `{}`: expected [A-Za-z][A-Za-z0-9_-]*-", clipped(.0))]
     InvalidPrefix(String),
+}
+
+/// `text` for an error message, cut after 200 characters so a very long line is not repeated whole.
+fn clipped(text: &str) -> String {
+    if text.chars().nth(200).is_some() {
+        let head: String = text.chars().take(200).collect();
+        format!("{head}...")
+    } else {
+        text.to_owned()
+    }
 }
 
 /// A validated architecture node identifier.
@@ -319,6 +329,12 @@ pub struct Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invalid_id_message_does_not_repeat_a_very_long_id() {
+        let long = format!("9{}", "x".repeat(100_000));
+        assert!(NodeId::new(&long).unwrap_err().to_string().len() < 1000);
+    }
 
     #[test]
     fn edge_kinds_round_trip_through_their_parts_and_name_their_arrow() {

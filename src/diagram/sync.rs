@@ -192,7 +192,12 @@ pub fn sync(
                     (true, Some(_)) => owning,
                     (false, _) => None,
                 };
-                let drawn = picture(contract, &block.view, block.short, built, source)?;
+                let drawn = picture(contract, &block.view, block.short, built, source).map_err(
+                    |cause| PictureError::InBlock {
+                        line: block.line,
+                        cause: Box::new(cause),
+                    },
+                )?;
                 let fresh = format!("```mermaid\n{drawn}```\n").replace('\n', block.eol);
                 if fresh != inside {
                     stale.push(block.line);

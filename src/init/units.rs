@@ -232,18 +232,33 @@ fn child_directories(root: &Path, dir: &Path) -> Vec<String> {
 
 /// Whether `text` matches `pattern`, where `*` is any run of characters and `?` any one.
 fn matches_glob(pattern: &[char], text: &[char]) -> bool {
-    match pattern.split_first() {
-        None => text.is_empty(),
-        Some(('*', rest)) => {
-            (0..=text.len()).any(|skip| matches_glob(rest, text.get(skip..).unwrap_or_default()))
-        }
-        Some(('?', rest)) => text
-            .split_first()
-            .is_some_and(|(_, tail)| matches_glob(rest, tail)),
-        Some((wanted, rest)) => text
-            .split_first()
-            .is_some_and(|(found, tail)| found == wanted && matches_glob(rest, tail)),
+    // why: `reached[j]` holds when the pattern so far can match `text[..j]`; one pass per symbol
+    // why: keeps a pattern of many `*` from costing every way to split the text.
+    let mut reached = vec![false; text.len() + 1];
+    if let Some(first) = reached.first_mut() {
+        *first = true;
     }
+    for symbol in pattern {
+        let mut next = vec![false; text.len() + 1];
+        if *symbol == '*' {
+            let mut open = false;
+            for (slot, was) in next.iter_mut().zip(&reached) {
+                open |= *was;
+                *slot = open;
+            }
+        } else {
+            for (i, found) in text.iter().enumerate() {
+                if reached.get(i).copied().unwrap_or(false)
+                    && (*symbol == '?' || symbol == found)
+                    && let Some(slot) = next.get_mut(i + 1)
+                {
+                    *slot = true;
+                }
+            }
+        }
+        reached = next;
+    }
+    reached.last().copied().unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -293,6 +308,15 @@ mod tests {
         assert!(!glob("a?c", "ac"));
         assert!(!glob("app-*", "web-app"));
         assert!(!glob("core", "cores"));
+    }
+
+    #[test]
+    fn a_glob_of_many_stars_stays_fast_on_a_miss() {
+        let pattern: Vec<char> = format!("{}b", "a*".repeat(30)).chars().collect();
+        let text: Vec<char> = "a".repeat(60).chars().collect();
+        let started = std::time::Instant::now();
+        assert!(!matches_glob(&pattern, &text));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

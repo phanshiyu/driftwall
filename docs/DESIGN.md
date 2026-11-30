@@ -2794,6 +2794,7 @@ unmapped-file 1 src/legacy/tool.rs
 
 - One entry per line, `<kind> <count> <key>`, separated by single spaces; the key is the rest of
   the line. `count` is a positive integer. Blank lines and lines starting with `#` are ignored.
+  In a key, `\\`, `\n`, `\r` and `\t` stand for a backslash, a line feed, a carriage return and a tab, and `\s` for a space at the start or end, so a file name with one of them is one line and reads back as it was written; any other backslash is kept as written.
 - Entries are sorted by kind name, then by key (byte order), so writing is deterministic and
   idempotent: the same findings give byte-identical output. The header is fixed text.
 - A leading UTF-8 byte order mark is ignored, as in the contract.
@@ -3283,7 +3284,7 @@ and `best`, the id of the first style that applies or null. `init --style <id> [
 pass-two contract to `--contract` (default `architecture.mmd`), only `%% map` lines and no `.arch`
 file, refuses to overwrite one unless `--force`, prints the style's row and the `driftwall lint`
 command that lists the problems, and exits 0 whatever the score. A style that does not apply is
-written the same, from the roles that matched. A repository without source files gets the catalogue
+written the same, from the roles that matched, through the same two passes (so it has no `planned-realized` either; it only gets no score). A repository without source files gets the catalogue
 design with every arrow dotted and no `%% map` line instead of `NoSources`. An unknown id is a usage
 error (exit 2) that lists the ids. `--style` and `--suggest` conflict with each other and with
 `--depth`, `--no-tags` and `--map`.

@@ -130,6 +130,26 @@ fn an_empty_repository_gets_the_design_with_every_arrow_dotted_and_nothing_mappe
 }
 
 #[test]
+fn a_style_that_does_not_apply_still_realises_the_arrows_the_code_uses() {
+    let dir = repo(&[
+        ("src/ui/page.ts", "import { now } from '../shared/clock';\n"),
+        ("src/shared/clock.ts", "export const now = 1;\n"),
+    ]);
+    let written = write(dir.path(), "layered", Path::new("architecture.mmd"), false).unwrap();
+    assert!(!written.fit.applies);
+    let report = lint_written(dir.path());
+    assert!(
+        report
+            .violations
+            .iter()
+            .all(|found| found.kind != ViolationKind::PlannedRealized
+                && found.kind != ViolationKind::StaleEdge),
+        "{:?}",
+        report.violations
+    );
+}
+
+#[test]
 fn an_existing_contract_is_kept_without_force() {
     let dir = repo(&[("architecture.mmd", "flowchart LR\n")]);
     let error = write(dir.path(), "layered", Path::new("architecture.mmd"), false).unwrap_err();

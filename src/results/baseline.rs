@@ -215,7 +215,7 @@ impl Baseline {
             if !BASELINABLE.iter().any(|known| known.name() == kind) {
                 return Err(BaselineError::UnknownKind {
                     line,
-                    kind: kind.to_owned(),
+                    kind: excerpt(kind),
                 });
             }
             let count = count
@@ -226,12 +226,13 @@ impl Baseline {
                 .filter(|&n| n > 0)
                 .ok_or_else(|| BaselineError::BadCount {
                     line,
-                    count: count.to_owned(),
+                    count: excerpt(count),
                 })?;
             if key.is_empty() {
                 return Err(BaselineError::NoKey { line });
             }
-            let previous = entries.insert((kind.to_owned(), key.to_owned()), Entry { count, line });
+            let previous =
+                entries.insert((kind.to_owned(), unescape_key(key)), Entry { count, line });
             if previous.is_some() {
                 return Err(BaselineError::Duplicate { line });
             }
@@ -259,7 +260,7 @@ impl Baseline {
         let mut out = HEADER.to_owned();
         for ((kind, key), entry) in &self.entries {
             // why: fmt::Write into a String is infallible, so the discarded Result carries no error.
-            let _ = writeln!(out, "{kind} {} {key}", entry.count);
+            let _ = writeln!(out, "{kind} {} {}", entry.count, escape_key(key));
         }
         out
     }
@@ -355,6 +356,63 @@ impl Baseline {
 }
 
 /// The `stale-baseline` warning for an entry that records more findings than `seen`.
+/// The most characters of a file line an error message repeats.
+const EXCERPT: usize = 200;
+
+/// `text` for an error message, cut after [`EXCERPT`] characters so one very long line cannot make
+/// the message as long as the file.
+fn excerpt(text: &str) -> String {
+    if text.chars().nth(EXCERPT).is_some() {
+        let head: String = text.chars().take(EXCERPT).collect();
+        format!("{head}...")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// A key as one line of the file: a backslash, a line break, a tab and a space at either end are
+/// written as `\\`, `\n`, `\r`, `\t` and `\s`, so no file name can split or trim an entry.
+fn escape_key(key: &str) -> String {
+    let last = key.chars().count().saturating_sub(1);
+    let mut out = String::with_capacity(key.len());
+    for (at, ch) in key.chars().enumerate() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ' ' if at == 0 || at == last => out.push_str("\\s"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The key `escape_key` wrote; an escape it does not know stays as written.
+fn unescape_key(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.clone().next() {
+            Some('\\') => out.push('\\'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('s') => out.push(' '),
+            _ => {
+                out.push('\\');
+                continue;
+            }
+        }
+        chars.next();
+    }
+    out
+}
+
 fn stale_entry(slot: &(String, String), entry: Entry, seen: usize, file: &Path) -> Violation {
     let (kind, key) = slot;
     let message = if seen == 0 {
@@ -424,6 +482,43 @@ mod tests {
         assert_eq!(baseline.total(), 2);
         let again = Baseline::parse(&baseline.render()).unwrap();
         assert_eq!(again.render(), baseline.render());
+    }
+
+    #[test]
+    fn a_key_with_a_line_break_or_edge_whitespace_survives_a_round_trip() {
+        let keys = [
+            "src/a\nb.ts",
+            "src/a\r.ts",
+            "src/t\tb",
+            " lead",
+            "trail ",
+            "back\\slash",
+            "n\\n",
+        ];
+        let items: Vec<(ViolationKind, &str)> = keys
+            .iter()
+            .map(|key| (ViolationKind::UnmappedFile, *key))
+            .collect();
+        let written = Baseline::from_report(&report(&items)).render();
+        assert_eq!(
+            written
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .count(),
+            keys.len()
+        );
+        let read = Baseline::parse(&written).unwrap();
+        assert_eq!(read.len(), keys.len());
+        assert_eq!(read.render(), written);
+    }
+
+    #[test]
+    fn an_error_message_does_not_repeat_a_very_long_entry() {
+        let long = "x".repeat(100_000);
+        for text in [format!("{long} 1 a\n"), format!("unmapped-file {long} a\n")] {
+            let message = Baseline::parse(&text).unwrap_err().to_string();
+            assert!(message.len() < 1000, "{} bytes", message.len());
+        }
     }
 
     #[test]
