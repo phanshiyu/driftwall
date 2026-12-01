@@ -718,6 +718,49 @@ fn a_proposal_may_come_from_stdin() {
 }
 
 #[test]
+fn two_edits_on_one_base_give_one_200_and_one_409_and_a_whole_file() {
+    let studio = started();
+    let base = studio.version();
+    let bodies = [
+        json!({ "base": base, "ops": [add_edge("api", "db")] }),
+        json!({ "base": base, "ops": [add_edge("ui", "db")] }),
+    ];
+    let statuses: Vec<u16> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for body in &bodies {
+            handles.push(scope.spawn(|| studio.post("/api/edit", body).status));
+        }
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut sorted = statuses.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, [200, 409], "{statuses:?}");
+    let text = studio.contract();
+    assert!(text.starts_with("flowchart LR\n"), "{text}");
+    assert_eq!(
+        text.lines().filter(|l| l.contains("--> db")).count(),
+        1,
+        "{text}"
+    );
+}
+
+#[test]
+fn many_parallel_connections_all_get_an_answer_while_a_slow_one_sits_open() {
+    let studio = started();
+    let mut slow = std::net::TcpStream::connect(("127.0.0.1", studio.port)).unwrap();
+    std::io::Write::write_all(&mut slow, b"GET /api/ver").unwrap();
+    let statuses: Vec<u16> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..200 {
+            handles.push(scope.spawn(|| studio.get("/api/version").status));
+        }
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(statuses.iter().all(|s| *s == 200), "{statuses:?}");
+    drop(slow);
+}
+
+#[test]
 fn a_missing_contract_is_named_with_the_os_reason_like_every_other_command() {
     let dir = repo();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_driftwall"))

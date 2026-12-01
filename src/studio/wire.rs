@@ -7,7 +7,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The longest request head (request line and headers) read.
 const MAX_HEAD: usize = 64 << 10;
@@ -53,20 +53,29 @@ pub struct Incoming {
 }
 
 impl Incoming {
-    /// Sends the answer: `status`, extra `headers`, `body`, and returns once it is written, so
-    /// a run that ends right after answering still delivers the answer. The connection closes
-    /// after it.
+    /// Sends the answer: `status`, extra `headers`, `body`, and returns at once: the connection's
+    /// own thread writes it and closes the connection, so a client that does not read cannot hold
+    /// up the loop that answers the others.
     pub fn respond(self, status: u16, headers: &[(&str, &str)], body: &[u8]) {
-        let (written, done) = mpsc::channel();
-        // why: a connection that has gone away is not the studio's problem.
-        if self
-            .answer
-            .send((response(status, headers, body), written))
-            .is_ok()
-        {
+        drop(self.send(status, headers, body));
+    }
+
+    /// Like [`Incoming::respond`], and returns once the answer is written, so a run that ends
+    /// right after answering still delivers it.
+    pub fn respond_and_wait(self, status: u16, headers: &[(&str, &str)], body: &[u8]) {
+        if let Some(done) = self.send(status, headers, body) {
             // why: the wait only orders the answer before the run ends; a timeout changes nothing.
             done.recv_timeout(PATIENCE).unwrap_or_default();
         }
+    }
+
+    fn send(self, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Option<Receiver<()>> {
+        let (written, done) = mpsc::channel();
+        // why: a connection that has gone away is not the studio's problem.
+        self.answer
+            .send((response(status, headers, body), written))
+            .ok()
+            .map(|()| done)
     }
 }
 
@@ -121,12 +130,13 @@ fn serve_connection(
 ) {
     // why: an error on a socket only ends that connection.
     drop(stream.set_read_timeout(Some(PATIENCE)));
+    drop(stream.set_write_timeout(Some(PATIENCE)));
     let Ok(reader) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(reader);
     let mut writer = stream;
-    let (answer, written) = match read_request(&mut reader, max_body, max_drain) {
+    let (answer, written) = match read_request(&mut reader, max_body, max_drain, PATIENCE) {
         Ok(Some(request)) => {
             let (answer, reply) = mpsc::channel();
             if requests.send(Incoming { request, answer }).is_err() {
@@ -162,15 +172,18 @@ fn read_request(
     reader: &mut BufReader<TcpStream>,
     max_body: usize,
     max_drain: u64,
+    patience: Duration,
 ) -> Result<Option<Request>, u16> {
+    let started = Instant::now();
     let mut head = Vec::new();
     loop {
         let before = head.len();
+        limit_time(reader, started, patience)?;
         let read = reader
             .by_ref()
             .take(u64::try_from(MAX_HEAD).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut head)
-            .map_err(|_| 400_u16)?;
+            .map_err(|error| failure(&error))?;
         if read == 0 {
             return if head.is_empty() { Ok(None) } else { Err(400) };
         }
@@ -211,20 +224,72 @@ fn read_request(
     let limit = u64::try_from(max_body).unwrap_or(u64::MAX);
     request.body = if length > limit {
         // why: reading what was sent lets the client read the refusal; an error ends it anyway.
-        drop(io::copy(
-            &mut reader.take(length.min(max_drain)),
+        read_within(
+            reader,
+            length.min(max_drain),
+            started,
+            patience,
             &mut io::sink(),
-        ));
+        )
+        .unwrap_or_default();
         Body::TooBig
     } else {
         let mut body = Vec::new();
-        reader
-            .take(length)
-            .read_to_end(&mut body)
-            .map_err(|_| 400_u16)?;
+        read_within(reader, length, started, patience, &mut body)?;
         Body::Read(body)
     };
     Ok(Some(request))
+}
+
+/// The status of a failed read: a timeout is 408, anything else 400.
+fn failure(error: &io::Error) -> u16 {
+    match error.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => 408,
+        _ => 400,
+    }
+}
+
+/// Arms the read timeout with what is left of `patience` since `started`, so a client that sends
+/// a byte at a time cannot hold the connection past it.
+fn limit_time(
+    reader: &BufReader<TcpStream>,
+    started: Instant,
+    patience: Duration,
+) -> Result<(), u16> {
+    let left = patience
+        .checked_sub(started.elapsed())
+        .filter(|left| !left.is_zero())
+        .ok_or(408_u16)?;
+    reader
+        .get_ref()
+        .set_read_timeout(Some(left))
+        .map_err(|_| 400_u16)
+}
+
+/// Copies `length` bytes (fewer at the end of the stream) from `reader` to `out`, within the time.
+fn read_within(
+    reader: &mut BufReader<TcpStream>,
+    length: u64,
+    started: Instant,
+    patience: Duration,
+    out: &mut dyn Write,
+) -> Result<(), u16> {
+    let mut left = length;
+    let mut chunk = [0_u8; 8192];
+    while left > 0 {
+        limit_time(reader, started, patience)?;
+        let want = usize::try_from(left).map_or(chunk.len(), |left| left.min(chunk.len()));
+        let got = reader
+            .read(chunk.get_mut(..want).unwrap_or_default())
+            .map_err(|error| failure(&error))?;
+        if got == 0 {
+            break;
+        }
+        out.write_all(chunk.get(..got).unwrap_or_default())
+            .map_err(|_| 400_u16)?;
+        left = left.saturating_sub(u64::try_from(got).unwrap_or(u64::MAX));
+    }
+    Ok(())
 }
 
 fn response(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
@@ -253,6 +318,7 @@ const fn reason(status: u16) -> &'static str {
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
+        408 => "Request Timeout",
         411 => "Length Required",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
@@ -269,9 +335,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_client_that_sends_a_byte_at_a_time_is_cut_off_at_the_time_limit_not_per_read() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let drip = thread::spawn(move || {
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            for byte in b"GET / HTTP/1.1\r\nHost: x\r\nX: y\r\n"
+                .iter()
+                .cycle()
+                .take(100)
+            {
+                if client.write_all(&[*byte]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        let started = Instant::now();
+        let outcome = read_request(&mut reader, 1 << 20, 1 << 20, Duration::from_millis(400));
+        assert_eq!(outcome.map(|r| r.is_some()), Err(408));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        drop(reader);
+        drip.join().unwrap();
+    }
+
+    #[test]
+    fn a_client_that_does_not_read_its_answer_does_not_hold_up_the_loop() {
+        let server = Server::bind(0, 1 << 20, 1 << 20).unwrap();
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            .unwrap();
+        let incoming = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            incoming.respond(200, &[], &vec![b'x'; 64 << 20]);
+            done.send(()).unwrap_or_default();
+        });
+        assert!(
+            finished.recv_timeout(Duration::from_secs(3)).is_ok(),
+            "the loop waited for a client that is not reading"
+        );
+        drop(client);
+    }
+
+    #[test]
     fn every_status_the_studio_sends_has_a_reason() {
         for status in [
-            200, 202, 400, 401, 403, 404, 405, 409, 411, 413, 415, 422, 431, 500, 503,
+            200, 202, 400, 401, 403, 404, 405, 408, 409, 411, 413, 415, 422, 431, 500, 503,
         ] {
             assert_ne!(reason(status), "Status", "{status}");
         }

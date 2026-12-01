@@ -29,6 +29,9 @@ const THIN_WIDTH: f64 = 1.0;
 /// The most a count adds to a stroke width.
 const MAX_GROWTH: f64 = 3.0;
 
+/// More arrows than this and the router stops looking for the best route of each.
+const BIG_DRAWING: usize = 600;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Side {
     Top,
@@ -275,6 +278,9 @@ pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
         placed.height - MARGIN,
     );
     let mut grid = Grid::new(&obstacles, &extra_x, &extra_y, bounds);
+    if links.len() > BIG_DRAWING {
+        grid.hurry();
+    }
     let mut order: Vec<usize> = (0..links.len()).collect();
     order.sort_by(|a, b| {
         let key = |at: usize| links.get(at).map(|l| (tree.id(l.to), tree.id(l.from), at));

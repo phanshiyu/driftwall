@@ -185,6 +185,7 @@ function initMenu() {
   });
   window.addEventListener("pointerdown", (e) => !menu.contains(e.target) && close(), true);
   window.addEventListener("blur", close);
+  bus.on("menu-close", close);
 }
 
 /* ---- minimap ---- */

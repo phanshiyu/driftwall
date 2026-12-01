@@ -14,6 +14,17 @@ export function splitLabel(label) {
 
 const isHigh = (unit) => unit >= 0xd800 && unit <= 0xdbff;
 
+/** The largest cluster boundary of `text` at or before `at`. */
+function graphemeStart(text, at) {
+  if (typeof Intl === "undefined" || !Intl.Segmenter) return at;
+  let best = 0;
+  for (const { index } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    if (index > at) break;
+    best = index;
+  }
+  return best;
+}
+
 /** `text` cut to the most characters that fit `width` with a trailing ellipsis; `chars` counts the kept ones. */
 export function ellipsize(text, width, measure, size, bold = false) {
   if (measure(text, size, bold) <= width) return { text, cut: false, chars: text.length };
@@ -24,7 +35,8 @@ export function ellipsize(text, width, measure, size, bold = false) {
     if (measure(text.slice(0, mid).trimEnd() + ELLIPSIS, size, bold) <= width) lo = mid;
     else hi = mid - 1;
   }
-  // why: a cut between the two halves of an emoji would leave a lone surrogate, drawn as a box.
+  // why: a cut inside a grapheme cluster (an emoji sequence, a base and its mark) would split it.
+  if (lo && lo < text.length) lo = graphemeStart(text, lo);
   if (lo && isHigh(text.charCodeAt(lo - 1))) lo -= 1;
   return { text: lo ? text.slice(0, lo).trimEnd() + ELLIPSIS : "", cut: true, chars: lo };
 }

@@ -121,15 +121,14 @@ fn region(tag: &Tag, grammar: &'static Grammar) -> Option<Region> {
 }
 
 /// The range of the bytes `start..end` of `source`, with the points tree-sitter needs.
-fn range_in(source: &str, start: usize, end: usize) -> Range {
+///
+/// `line_starts` holds the offset of the start of every line of `source`, so a point is a binary
+/// search, not a count of the bytes before it.
+fn range_in(source: &str, line_starts: &[usize], start: usize, end: usize) -> Range {
     let point = |byte: usize| {
-        let before = source.as_bytes().get(..byte).unwrap_or_default();
-        let row = before.split(|&b| b == b'\n').count() - 1;
-        let line_start = before
-            .iter()
-            .rposition(|&b| b == b'\n')
-            .map_or(0, |at| at + 1);
-        Point::new(row, before.len() - line_start)
+        let byte = byte.min(source.len());
+        let row = line_starts.partition_point(|&line| line <= byte) - 1;
+        Point::new(row, byte - line_starts.get(row).copied().unwrap_or(0))
     };
     Range {
         start_byte: start,
@@ -148,6 +147,14 @@ fn expression_regions(source: &str) -> Vec<Region> {
     let lower = bytes.to_ascii_lowercase();
     let mut regions = Vec::new();
     let mut braces = Braces::default();
+    let line_starts: Vec<usize> = std::iter::once(0)
+        .chain(
+            bytes
+                .iter()
+                .enumerate()
+                .filter_map(|(at, &b)| (b == b'\n').then_some(at + 1)),
+        )
+        .collect();
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
         match byte {
@@ -163,7 +170,7 @@ fn expression_regions(source: &str) -> Vec<Region> {
             },
             b'{' => match braces.closing(bytes, at) {
                 Some(close) => {
-                    regions.extend(expression(source, at + 1, close));
+                    regions.extend(expression(source, &line_starts, at + 1, close));
                     at = close + 1;
                 }
                 None => at += 1,
@@ -253,7 +260,7 @@ impl Braces {
 /// The region of the expression between `start` and `end` of `source` when it calls `import(`,
 /// without the Svelte block keyword in front (`#await`, `@const`, ..) and what follows an `#await`
 /// expression (`then x`).
-fn expression(source: &str, start: usize, end: usize) -> Option<Region> {
+fn expression(source: &str, line_starts: &[usize], start: usize, end: usize) -> Option<Region> {
     let text = source.get(start..end)?;
     if !text.contains("import(") {
         return None;
@@ -273,7 +280,7 @@ fn expression(source: &str, start: usize, end: usize) -> Option<Region> {
     }
     Some(Region {
         grammar: &JAVASCRIPT_GRAMMAR,
-        range: Some(range_in(source, from, stop)),
+        range: Some(range_in(source, line_starts, from, stop)),
         fragment: true,
     })
 }

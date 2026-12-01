@@ -989,6 +989,7 @@ export function initCanvas(element) {
     done: settle,
     tap: tapAt,
     longPress: pressAt,
+    dismissMenu: () => bus.emit("menu-close"),
     doubleTap: (ev) => doubleAt(ev.clientX, ev.clientY, document.elementFromPoint(ev.clientX, ev.clientY) ?? ev.target),
     takeover: claimDrag,
   });

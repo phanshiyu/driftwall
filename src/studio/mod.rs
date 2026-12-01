@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
+use crate::contract::Contract;
 use crate::diagram::{self, DiagramError};
 use crate::drawing::Overlay;
 use crate::lint::{LintError, Observation};
@@ -100,6 +101,9 @@ pub enum StudioError {
     /// `--focus` is neither `ID` nor `A->B`.
     #[error("`{0}` is not a node id or `A->B`")]
     Focus(String),
+    /// `--focus` names a node, boundary or edge that neither the proposal nor the contract has.
+    #[error("`{0}` is not in the proposal or the contract")]
+    FocusMissing(String),
     /// There is no randomness for a token.
     #[error("cannot make a token")]
     Token(#[source] getrandom::Error),
@@ -191,11 +195,18 @@ fn start_review(
     text: &str,
     original: Option<String>,
 ) -> Result<Review, StudioError> {
-    diagram::parse(text).map_err(StudioError::Proposal)?;
-    if let Some(before) = &original {
-        crate::lint::parse_contract(before, &options.contract)?;
-    }
+    let proposed = diagram::parse(text).map_err(StudioError::Proposal)?;
+    let before = original
+        .as_deref()
+        .map(|before| crate::lint::parse_contract(before, &options.contract))
+        .transpose()?;
     let focus = options.focus.as_deref().map(Focus::parse).transpose()?;
+    if let (Some(focus), Some(text)) = (&focus, &options.focus)
+        && !names(&proposed, focus)
+        && !before.as_ref().is_some_and(|before| names(before, focus))
+    {
+        return Err(StudioError::FocusMissing(text.clone()));
+    }
     Ok(Review {
         message: options.message.clone(),
         focus,
@@ -203,6 +214,31 @@ fn start_review(
         initial: text.to_owned(),
         proposal: text.to_owned(),
     })
+}
+
+/// Whether `contract` has the node, boundary or edge `focus` names.
+fn names(contract: &Contract, focus: &Focus) -> bool {
+    let is_boundary = |id: &str| {
+        contract.boundary_labels.contains_key(id)
+            || contract.nodes.values().any(|info| info.within(id))
+            || contract
+                .boundary_edges
+                .iter()
+                .any(|edge| edge.from.as_str() == id || edge.to.as_str() == id)
+    };
+    match focus {
+        Focus::Node(id) => contract.nodes.keys().any(|node| node.as_str() == id) || is_boundary(id),
+        Focus::Edge(from, to) => {
+            contract
+                .edges
+                .keys()
+                .any(|edge| edge.from.as_str() == from && edge.to.as_str() == to)
+                || contract
+                    .boundary_edges
+                    .iter()
+                    .any(|edge| edge.from.as_str() == from && edge.to.as_str() == to)
+        }
+    }
 }
 
 #[cfg(test)]

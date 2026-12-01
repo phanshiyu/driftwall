@@ -49,7 +49,7 @@ const DOUBLE_PX = 36;
 
 /**
  * Attaches the gestures to `el`. Hooks: `view()` the current view, `setView(v)` apply it live,
- * `limits()` the zoom range, `done()` a gesture ended, `tap(ev)`, `longPress(ev)`, `doubleTap(ev)`, and `takeover(ev)`, which
+ * `limits()` the zoom range, `done()` a gesture ended, `tap(ev)`, `longPress(ev)`, `dismissMenu()` (a drag began after a press), `doubleTap(ev)`, and `takeover(ev)`, which
  * may claim a one-finger drag for something other than a pan (returns whether it did).
  * Returns `{ down(ev), active() }`: the page calls `down` for each touch that starts on the map.
  */
@@ -111,6 +111,8 @@ export function attachGestures(el, hooks) {
     if (mode === "pending" && Math.hypot(finger.at.x - finger.start.x, finger.at.y - finger.start.y) > SLOP) {
       finger.moved = true;
       clearTimeout(timer);
+      // why: like a pointerdown outside the desktop menu, a drag from the pressing finger closes it.
+      if (finger.pressed) hooks.dismissMenu?.();
       if (hooks.takeover(finger.ev0)) {
         fingers.clear();
         mode = "idle";

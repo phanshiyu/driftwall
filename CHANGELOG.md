@@ -6,6 +6,9 @@
 
 ### Fixed
 
+- `init` writes a label without control characters (a tab in a directory name is a space); the `ignored-tag-files` warning says `1 .arch file is not read`; `init --depth 0` and `init --suggest --force` are usage errors, as `render --depth 0` is; `studio --propose --focus X` is a usage error when neither the proposal nor the contract has `X`; the text of `lint` and `diff` escapes a line break, tab or backslash in a file name, as baseline keys are.
+- `render --format svg` of a dense graph no longer takes minutes: with more than 600 arrows the router hurries (300 nodes and 3 000 arrows: 110 s, now under 2 s; 2 000 and 20 000: now about 20 s), at the price of routes that are good, not the cheapest. A Svelte file of thousands of `{#await import(..)}` blocks is read in linear time.
+- Python: `from .sub import x` of a namespace directory (no `__init__.py`) is ignored, not an `unresolved-import`, as the absolute form is. Rust: a member whose workspace has no `[workspace.package]` table at all is edition 2015, as a workspace that sets no edition is. DESIGN.md says a path in a generic argument is followed (it always was).
 - A `.arch` file that starts with a byte order mark is read, as the contract and the baseline are.
 - A Svelte or HTML file of thousands of `<script>` or `<style>` elements, or of thousands of unclosed `{`, no longer takes quadratic time (10 000 elements: minutes, now well under a second), and a `%% order` chain of hundreds of boundaries no longer takes cubic time to parse (400 boundaries: 13 s, now instant).
 - `driftwall studio` on a contract that does not exist says `No such file or directory (os error 2)`, as every other command does, not `entity not found`.
@@ -22,6 +25,8 @@
 - `init` draws the edge of a Vite alias to a build output that has no file (as `lint` counts it), so `lint` right after `init` is clean for an app that aliases a sibling package's ignored build output.
 - `init --map` refuses a directory name a `%% map` glob cannot express (`,`, `[`, `]`, `{`, `}`, `*`, `?`) with a message naming the directory, before writing anything.
 - Studio page: a finding keyed with `(test)`, a symbol, a dotted or a labelled arrow keeps its real ends, so "Allow it" adds the right arrow and the issue links to its arrow; a refused Accept refreshes the whole page state; Accept and Reject send one decision however fast they are tapped; text typed in the source while it is being applied is kept; a third finger lifting no longer ends a pinch; a long id in the phone outline is cut with an ellipsis.
+- Studio server: a client that does not read its answer, or that sends its request a byte at a time, no longer stalls the others (the loop used to wait up to 30 s for the answer to be written, and the 30 s limit was per read, not per request; a slow request is now answered `408` after 30 s); an API request during the first scan gets `404` for a name the API lacks and `405` for a method it does not take, as after it.
+- Studio page: on a short phone window the full sheet no longer reaches under the top row, a drag from the finger that long-pressed closes the menu instead of panning under it, and a label cut with an ellipsis (page or drawing) never cuts inside an emoji sequence or before a combining mark.
 - `driftwall studio --propose` with a `--timeout` too large for the clock no longer panics: it waits with no end.
 - The studio writes through a symlinked contract instead of replacing the link with a file.
 - `init --suggest` and `init --style feature-slices` no longer fail with a `%% map` error when the feature directories are found in more than one place: each directory gets its own `%% map feature-*:` line.

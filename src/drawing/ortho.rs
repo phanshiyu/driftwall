@@ -23,6 +23,12 @@ const MIDLINE_GAP: f64 = 24.0;
 /// Two coordinates closer than this are one grid line.
 const EPS: f64 = 0.01;
 
+/// What a px left is guessed to cost when the search hurries: twice the usual rate.
+const HURRIED_RATE: f64 = 2.0;
+/// How many states a hurried search settles before it gives up; the arrow then takes a plain
+/// two-bend path.
+const HURRIED_LIMIT: usize = 10_000;
+
 /// A direction on the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dir {
@@ -91,6 +97,11 @@ pub struct Grid {
     through: Vec<Vec<usize>>,
     /// The search tables of the last route, kept so the next one only clears what it touched.
     scratch: Scratch,
+    /// What a px of distance left is guessed to cost: the cheapest rate, which keeps the search
+    /// exact, or a higher one, which makes it fast and leaves the route off the best.
+    rate: f64,
+    /// How many states one search may settle before it gives up.
+    limit: usize,
 }
 
 /// The tables of one search.
@@ -165,11 +176,21 @@ impl Grid {
                 from: vec![usize::MAX; count * 4 + 1],
                 touched: Vec::new(),
             },
+            rate: SAME_TARGET,
+            limit: usize::MAX,
         };
         for o in obstacles {
             grid.block(o);
         }
         grid
+    }
+
+    /// Searches for a good route, not the best, for big drawings: the guess of what is left is
+    /// [`HURRIED_RATE`] a px, so the search runs towards the end instead of filling the grid, and a
+    /// search that settles [`HURRIED_LIMIT`] states without arriving gives up.
+    pub const fn hurry(&mut self) {
+        self.rate = HURRIED_RATE;
+        self.limit = HURRIED_LIMIT;
     }
 
     fn block(&mut self, o: &Rect) {
@@ -282,9 +303,14 @@ impl Grid {
             g: 0.0,
             state: first,
         }));
+        let mut settled = 0_usize;
         while let Some(Reverse(entry)) = heap.pop() {
             if entry.g > best[entry.state] {
                 continue;
+            }
+            settled += 1;
+            if settled > self.limit {
+                break;
             }
             if entry.state == terminal {
                 let path = self.finish(&from, terminal, target);
@@ -348,7 +374,7 @@ impl Grid {
 
     /// The least cost still ahead: the distance over the cheapest rate.
     fn guess(&self, i: usize, j: usize, ei: usize, ej: usize) -> f64 {
-        ((self.xs[i] - self.xs[ei]).abs() + (self.ys[j] - self.ys[ej]).abs()) * SAME_TARGET
+        ((self.xs[i] - self.xs[ei]).abs() + (self.ys[j] - self.ys[ej]).abs()) * self.rate
     }
 
     /// The grid points of the path that ends in `terminal`, and the segments it uses.

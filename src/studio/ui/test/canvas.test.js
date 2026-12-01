@@ -390,3 +390,14 @@ test("a pinch follows the fingers 1:1 inside the zoom range", () => {
   assert.equal(pinchView(start, a0, b0, { x: 50, y: 100 }, { x: 250, y: 100 }, { min: 0.5, max: 8 }).k, 2);
   assert.equal(pinchView(start, a0, b0, { x: 0, y: 100 }, { x: 800, y: 100 }, { min: 0.5, max: 3 }).k, 3);
 });
+
+test("ellipsize never cuts inside an emoji sequence or before a combining mark", () => {
+  const family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+  const text = `${family}${family}e\u0301e\u0301e\u0301`;
+  for (let width = 10; width < 120; width += 1) {
+    const cut = ellipsize(text, width, measure, 10).text.replace(/…$/, "");
+    assert.ok(!cut.endsWith("\u200d"), `${width}: ${JSON.stringify(cut)}`);
+    assert.ok([...new Intl.Segmenter().segment(cut)].map((s) => s.segment).join("") === cut);
+    assert.ok(text.startsWith(cut) && [0, family.length, 2 * family.length].concat([...Array(4).keys()].map((i) => 2 * family.length + 2 * i)).includes(cut.length), `${width}: ${JSON.stringify(cut)}`);
+  }
+});

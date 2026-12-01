@@ -531,9 +531,13 @@ fn map_findings(ownership: &Ownership, contract_file: &Path) -> Vec<Violation> {
                 ViolationKind::IgnoredTagFiles,
                 None,
                 format!(
-                    "{} has `%% map` lines, so {} `.arch` files are not read: {}{rest}",
+                    "{} has `%% map` lines, so {} not read: {}{rest}",
                     contract_file.display(),
-                    ownership.ignored_tags.len(),
+                    if ownership.ignored_tags.len() == 1 {
+                        "1 `.arch` file is".to_owned()
+                    } else {
+                        format!("{} `.arch` files are", ownership.ignored_tags.len())
+                    },
                     shown.join(", ")
                 ),
             )

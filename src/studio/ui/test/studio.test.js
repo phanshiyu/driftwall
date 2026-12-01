@@ -310,6 +310,12 @@ test("a sheet rests at a snap, never above 85 % of the window, or is dismissed",
   assert.equal(settleSheet(40, 0, snaps), null, "pulled well below the peek dismisses it");
 });
 
+test("in a short landscape window the full sheet stays below the top row", () => {
+  const snaps = sheetSnaps(320, 56, 48);
+  assert.ok(snaps.full + 56 + 48 <= 320, "the full sheet does not reach under the top row");
+  assert.ok(snaps.peek <= snaps.half && snaps.half <= snaps.full);
+});
+
 test("fit uses the whole canvas, minus the bars over it, and moves clear of a floating toolbar", () => {
   const phone = fitTransform({ w: 1000, h: 1000 }, { w: 400, h: 800 }, 12, { top: 48, bottom: 56 });
   assert.ok(phone.y >= 48 + 0 && phone.y + 1000 * phone.k <= 800 - 56 + 1e-9, "the drawing sits between the bars");

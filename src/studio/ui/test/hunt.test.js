@@ -224,3 +224,24 @@ test("a touch that catches a coasting map stops it and is not a tap", () => {
   listeners.pointerup(ev(150, 150, "pointerup"));
   assert.equal(taps.length, 1, "the next tap is a tap");
 });
+
+test("a drag from the finger that long-pressed closes the menu", () => {
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.requestAnimationFrame = () => 0;
+  const listeners = {};
+  const el = { addEventListener: (name, fn) => (listeners[name] = fn), getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const calls = [];
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (fn) => timers.push(fn);
+  try {
+    const g = attachGestures(el, { view: () => ({ k: 1, x: 0, y: 0 }), setView() {}, limits: () => ({ min: 0.05, max: 24 }), done() {}, tap() {}, longPress: () => calls.push("press"), dismissMenu: () => calls.push("dismiss"), doubleTap() {}, takeover: () => false });
+    const ev = (x, y, type) => ({ pointerId: 1, clientX: x, clientY: y, type });
+    g.down(ev(100, 100, "pointerdown"));
+    timers.at(-1)();
+    listeners.pointermove(ev(100, 140, "pointermove"));
+    assert.deepEqual(calls, ["press", "dismiss"]);
+  } finally {
+    globalThis.setTimeout = realSet;
+  }
+});

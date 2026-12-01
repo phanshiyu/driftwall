@@ -199,9 +199,13 @@ export function pinchView(start, a0, b0, a1, b1, limits = { min: MIN_K, max: MAX
 
 export const SHEET_PEEK = 150;
 
-/** The heights a bottom sheet rests at in a window `viewport` px tall with a `bar` under it: at most 85 %. */
-export function sheetSnaps(viewport, bar) {
-  const full = Math.max(SHEET_PEEK + 80, Math.round(viewport * 0.85 - bar));
+/**
+ * The heights a bottom sheet rests at in a window `viewport` px tall with a `bar` under it and a
+ * `top` row over it: at most 85 %, and the full sheet never passes under the top row.
+ */
+export function sheetSnaps(viewport, bar, top = 0) {
+  const room = Math.max(SHEET_PEEK, viewport - bar - top);
+  const full = Math.min(room, Math.max(SHEET_PEEK + 80, Math.round(viewport * 0.85 - bar)));
   return { peek: SHEET_PEEK, half: Math.round(SHEET_PEEK + (full - SHEET_PEEK) * 0.5), full };
 }
 

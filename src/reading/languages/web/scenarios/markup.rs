@@ -295,6 +295,21 @@ fn an_import_after_an_unclosed_brace_is_still_found() {
 }
 
 #[test]
+fn a_svelte_file_of_many_await_blocks_is_read_in_linear_time() {
+    // why: every expression found its row and column by counting the bytes before it.
+    let started = std::time::Instant::now();
+    let source = "<p>{#await import('./a')}</p>\n".repeat(5_000);
+    let got =
+        repo(&[("app/ui/Card.svelte", &source), ("app/ui/a.ts", "")]).imports("app/ui/Card.svelte");
+    assert_eq!(got.resolved.len(), 5_000);
+    assert!(
+        started.elapsed().as_millis() < 2500,
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
 fn a_svelte_file_of_many_elements_is_read_in_linear_time() {
     // why: every `<style>` or `<script>` once lower-cased the whole file to find its end tag.
     let started = std::time::Instant::now();

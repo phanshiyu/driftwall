@@ -61,6 +61,11 @@ fn a_workspace_member_inherits_its_edition() {
         edges(&format!("{head}version = \"1\"\n")),
         pairs(&[(1, "m/src/a.rs")])
     );
+    // why: so does a workspace with no `[workspace.package]` table at all.
+    assert_eq!(
+        edges("[workspace]\nmembers = [\"m\"]\n"),
+        pairs(&[(1, "m/src/a.rs")])
+    );
 }
 
 #[test]

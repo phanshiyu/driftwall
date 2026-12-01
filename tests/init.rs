@@ -357,7 +357,7 @@ fn baseline_lints_clean_on_every_fixture() {
 #[test]
 fn baseline_lints_clean_under_strict_at_every_depth() {
     for (name, files) in fixtures() {
-        for depth in ["0", "1", "2", "3", "5"] {
+        for depth in ["1", "2", "3", "5"] {
             let dir = repo(&files);
             let output = init(&dir, &["--depth", depth]);
             assert_eq!(

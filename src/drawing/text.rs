@@ -75,6 +75,40 @@ pub fn wrap(text: &str, size: f64, bold: bool, max: f64) -> Vec<String> {
     lines
 }
 
+/// Whether `c` stays with the character before it: joiners, variation selectors, emoji modifiers,
+/// tags and combining marks.
+const fn clings(c: char) -> bool {
+    matches!(c,
+        '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'
+        | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}'
+        | '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}'
+        | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}')
+}
+
+/// `text` split into pieces a cut may not go inside: a character with whatever clings to it, the
+/// character after a joiner, and a pair of regional indicators.
+pub fn clusters(text: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut start = 0;
+    let mut prev: Option<char> = None;
+    let mut flags = 0;
+    for (at, c) in text.char_indices() {
+        let regional = ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
+        let joins =
+            prev.is_some_and(|p| p == '\u{200d}' || (regional && flags % 2 == 1)) || clings(c);
+        if !joins && at > 0 {
+            out.push(text.get(start..at).unwrap_or_default());
+            start = at;
+        }
+        flags = if regional { flags + 1 } else { 0 };
+        prev = Some(c);
+    }
+    if start < text.len() {
+        out.push(text.get(start..).unwrap_or_default());
+    }
+    out
+}
+
 /// Cuts a word wider than `max` into pieces that fit; the last piece stays open in `line`.
 fn break_word(
     word: &str,
@@ -84,13 +118,13 @@ fn break_word(
     lines: &mut Vec<String>,
     line: &mut String,
 ) {
-    for c in word.chars() {
+    for c in clusters(word) {
         let mut grown = line.clone();
-        grown.push(c);
+        grown.push_str(c);
         if !line.is_empty() && width(&grown, size, bold) > max {
             lines.push(std::mem::take(line));
         }
-        line.push(c);
+        line.push_str(c);
     }
 }
 
@@ -118,6 +152,30 @@ mod tests {
         // why: U+FFFE and U+FFFF are not control characters, and no XML 1.0 document can contain them.
         assert_eq!(clean("a\u{ffff}b\u{fffe}c\u{b}d\u{85}e"), "a b c d e");
         assert_eq!(wrap("t\u{ffff}", 13.0, false, 200.0), vec!["t".to_owned()]);
+    }
+
+    #[test]
+    fn a_cut_never_goes_inside_a_joined_emoji_or_before_a_combining_mark() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let word = format!(
+            "{family}{family}{family}e\u{301}e\u{301}e\u{301}\u{1f1fa}\u{1f1f8}\u{1f1fa}\u{1f1f8}"
+        );
+        for max in [8.0, 14.0, 20.0, 30.0] {
+            let lines = wrap(&word, 13.0, false, max);
+            assert_eq!(lines.concat(), word);
+            for line in &lines {
+                assert!(!line.starts_with(['\u{200d}', '\u{301}']), "{line:?}");
+                assert_eq!(line.matches('\u{200d}').count() % 2, 0, "{line:?}");
+                assert_eq!(
+                    line.chars()
+                        .filter(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(c))
+                        .count()
+                        % 2,
+                    0,
+                    "{line:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1958,9 +1958,9 @@ not an edge. A path that finds no module file falls back to the crate root file.
 - **Type aliases.** A top-level `type X = path::Y;` naming an item of another repository file is a
   re-export of that item, see "Type aliases" in "Re-exports".
 - **Not followed:** `extern crate` renames and `extern crate self`, names that only a glob of a
-  non-module brings in (`use crate::*; gitlab::x()`), local names from an inline `mod name { }`,
-  paths in a generic argument of another path (`Option<crate::a::A>` records `Option` only), a
-  `#[cfg_attr(.., path = "..")]`, re-exports a macro generates, and macro-generated paths.
+  non-module brings in (`use crate::*; gitlab::x()`), local names from an inline `mod name { }`, a
+  `#[cfg_attr(.., path = "..")]`, re-exports a macro generates, and macro-generated paths. A path in
+  a generic argument is followed like any other (`Option<crate::a::A>` is a use of `A`).
 
 ### Swift resolution
 
@@ -2904,7 +2904,7 @@ which node every source file belongs to. A file is decided by the first rule tha
    buildable or importable unit are decomposed into nodes, see below.
 3. **The automatic cut** (only without `--depth`) for everything that is left. Large nodes that
    result from rules 2 and 3 are then cut once more, see "The layer split".
-4. **`--depth N`** replaces rules 2 and 3: every file left belongs to its ancestor directory at
+4. **`--depth N`** (`N >= 1`; `--depth 0` is a usage error, exit `2`) replaces rules 2 and 3: every file left belongs to its ancestor directory at
    depth N from the repo root, or to its own directory when that is shallower, one directory node
    each. Module nodes and units never appear under an explicit `--depth`, so both layouts stay
    reachable without a flag.
@@ -3568,7 +3568,10 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   another target 1.3, so arrows to one target form a trunk. Arrows are routed in the order of their
   target and source ids. After routing, overlapping segments on one line that go to different
   targets are spread into lanes 4 px apart, in target id order; the first and the last segment of an
-  arrow stay on their ports.
+  arrow stay on their ports. With more than 600 arrows the router hurries: it guesses the cost left
+  at twice the cheapest rate, so a route is good but not the cheapest, and a search that settles
+  10 000 states without arriving gives up and the arrow takes a plain two-bend path (this one may
+  cross a node). Up to 600 arrows the search is exact.
   The stroke grows with the log of the import count when an overlay gives counts, and a merged
   arrow with more than one site shows the count, centred on the middle of the arrow so it stays as
   far from a box as the arrow is.
@@ -4041,8 +4044,8 @@ dark override.
   `env(safe-area-inset-*)`. The map sits between a solid top row (name, the health pill, a menu with
   the search, the toggles, the tools, the source, undo and redo) and a solid bottom bar (Map, Search,
   Issues, Outline, Undo, the Issues badge in the colour and count of the pill); there are no side panes. The outline, the inspector and the source are
-  bottom sheets above the bar, one at a time, at most 85 % of the window tall, so the map stays
-  visible above; they rest at a peek (150 px), half or full height and are dragged by their grip,
+  bottom sheets above the bar, one at a time, at most 85 % of the window tall and never under the
+  top row, so the map stays visible above; they rest at a peek (150 px), half or full height and are dragged by their grip,
   where a release goes to the snap nearest to where the velocity was heading and below the peek
   dismisses (`sheetSnaps`, `settleSheet`). Selecting an element opens the inspector at the peek, a
   summary to pull up for the full form, and the view flies to it in the part of the map the sheet
@@ -4053,7 +4056,7 @@ dark override.
   Gestures are pointer events with every finger tracked by id (`gestures.js`), on an SVG with
   `touch-action: none`: one finger pans, with a fling; two fingers pinch about their midpoint
   (`pinchView`) and carry on as a pan when one lifts; a tap selects (not the touch that lands on a coasting map, which only stops it); a press of 500 ms selects and
-  opens the menu; two taps within 320 ms and 36 px rename what is under them or add a node on empty
+  opens the menu (a drag from the finger that pressed closes it, as a tap outside does on a desktop); two taps within 320 ms and 36 px rename what is under them or add a node on empty
   space; a drag that starts on the selected node moves it, anywhere else it pans; with a tool in
   hand (the top row menu), the tool's own drag is used. A tile opens when it is nearly the whole
   width of the screen, not at 300 px. While a finger moves only the transform of the world group

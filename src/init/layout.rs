@@ -274,12 +274,10 @@ pub(super) fn label_of(dir: &Path) -> String {
     parts
         .join("/")
         .chars()
-        .map(|c| {
-            if matches!(c, '"' | '\n' | '\r') {
-                '\''
-            } else {
-                c
-            }
+        .map(|c| match c {
+            '"' => '\'',
+            c if c.is_control() => ' ',
+            c => c,
         })
         .collect()
 }

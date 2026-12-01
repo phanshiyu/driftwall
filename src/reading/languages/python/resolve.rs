@@ -88,7 +88,7 @@ pub fn resolve(
                 env.known,
             );
             hit.map_or_else(
-                || relative_miss(&base, name, env),
+                || relative_miss(&base, name, !module.is_empty(), env),
                 |hit| found(hit, importer),
             )
         })
@@ -97,9 +97,10 @@ pub fn resolve(
 
 /// What a relative import that no file answers is: ignored when it names a namespace directory
 /// (a directory with Python below it and no `__init__.py`, which Python 3 imports), otherwise
-/// unresolved.
-fn relative_miss(base: &Path, name: &[&str], env: &Env<'_>) -> Resolution {
-    if env.python.is_directory(&join(base, name)) {
+/// unresolved. The directory is the one `name` is in (`from .sub import x` names `sub`), or the one
+/// `name` itself is (`from . import sub`).
+fn relative_miss(base: &Path, name: &[&str], has_module: bool, env: &Env<'_>) -> Resolution {
+    if env.python.is_directory(&join(base, name)) || (has_module && env.python.is_directory(base)) {
         Resolution::Ignored
     } else {
         Resolution::Unresolved

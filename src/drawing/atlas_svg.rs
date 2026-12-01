@@ -102,14 +102,14 @@ fn fit(line: &str, max: f64) -> String {
         return line.to_owned();
     }
     let mut kept = String::new();
-    for c in line.chars() {
+    for c in text::clusters(line) {
         let mut grown = kept.clone();
-        grown.push(c);
+        grown.push_str(c);
         grown.push('\u{2026}');
         if text::width(&grown, NOTE_SIZE, false) > max {
             break;
         }
-        kept.push(c);
+        kept.push_str(c);
     }
     kept.push('\u{2026}');
     kept

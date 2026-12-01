@@ -10,7 +10,7 @@ use crate::contract::{Edge, EdgeEnds, EdgeKind, NodeId};
 use crate::results::{BoundaryMove, ContractDiff, DebtAdded, MoveCause, Moved};
 
 use super::ReportError;
-use super::common::{arrow, edge_kind_str};
+use super::common::{arrow, edge_kind_str, text_path};
 use super::json::SCHEMA_VERSION;
 
 /// Renders `diff` as uncoloured text, one line per change, or a line saying nothing changed.
@@ -140,16 +140,16 @@ fn push_moved(out: &mut String, moved: &[Moved]) {
     };
     for file in moved {
         let cause = match &file.cause {
-            MoveCause::Renamed { from } => format!("renamed from {}", from.display()),
+            MoveCause::Renamed { from } => format!("renamed from {}", text_path(from)),
             MoveCause::RenamedAndMappingChanged { from } => {
-                format!("renamed from {}, mapping changed", from.display())
+                format!("renamed from {}, mapping changed", text_path(from))
             }
             MoveCause::MappingChanged => "mapping changed".to_owned(),
         };
         let _ = writeln!(
             out,
             "  {}: {} -> {} ({cause})",
-            file.file.display(),
+            text_path(&file.file),
             owner(&file.from_node),
             owner(&file.to_node)
         );
@@ -367,6 +367,26 @@ mod tests {
             removed_exports: vec![(id("b"), "Y".to_owned())],
             ..ContractDiff::default()
         }
+    }
+
+    #[test]
+    fn a_moved_file_with_a_line_break_in_its_name_stays_on_one_line() {
+        let diff = ContractDiff {
+            moved: vec![Moved {
+                file: "a\nb.ts".into(),
+                from_node: Some(id("x")),
+                to_node: None,
+                cause: MoveCause::Renamed {
+                    from: "c\td.ts".into(),
+                },
+            }],
+            ..ContractDiff::default()
+        };
+        let text = render_diff_text(&diff);
+        assert!(
+            text.ends_with("  a\\nb.ts: x -> (none) (renamed from c\\td.ts)\n"),
+            "{text}"
+        );
     }
 
     #[test]

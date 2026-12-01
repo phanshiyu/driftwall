@@ -100,15 +100,28 @@ pub fn serve(
         };
         let reply = route(&incoming.request, &mut context);
         let finish = reply.finish;
-        respond(incoming, &reply.body, reply.status, reply.content_type);
+        respond(
+            incoming,
+            &reply.body,
+            reply.status,
+            reply.content_type,
+            finish.is_some(),
+        );
         if let Some(finished) = finish {
             return Ok(finished);
         }
     }
 }
 
-fn respond(incoming: Incoming, body: &[u8], status: u16, content_type: &str) {
-    incoming.respond(
+/// Sends the answer. A decision's answer is waited for, so the run that ends with it delivers it.
+fn respond(incoming: Incoming, body: &[u8], status: u16, content_type: &str, last: bool) {
+    let send = if last {
+        Incoming::respond_and_wait
+    } else {
+        Incoming::respond
+    };
+    send(
+        incoming,
         status,
         &[
             ("Content-Type", content_type),
@@ -149,11 +162,54 @@ fn route(request: &Request, context: &mut Context) -> Reply {
     )
 }
 
+/// What an API request asks for, known before any session exists.
+#[derive(Debug, PartialEq, Eq)]
+enum Endpoint<'a> {
+    Version,
+    State,
+    Svg,
+    Node(&'a str),
+    Layout,
+    Edit,
+    Accept,
+    Reject,
+}
+
+impl<'a> Endpoint<'a> {
+    /// The endpoint `method` and `name` name, or the status to answer: 404 for a name the API does
+    /// not have, 405 for a method it does not take.
+    fn of(method: &str, name: &'a str) -> Result<Self, u16> {
+        let (get, post) = match name {
+            "version" => (Some(Self::Version), None),
+            "state" => (Some(Self::State), None),
+            "svg" => (Some(Self::Svg), None),
+            "layout" => (None, Some(Self::Layout)),
+            "edit" => (None, Some(Self::Edit)),
+            "review/accept" => (None, Some(Self::Accept)),
+            "review/reject" => (None, Some(Self::Reject)),
+            node => match node.strip_prefix("node/") {
+                Some(id) => (Some(Self::Node(id)), None),
+                None => return Err(404),
+            },
+        };
+        match method {
+            "GET" => get.ok_or(405),
+            "POST" => post.ok_or(405),
+            _ => Err(405),
+        }
+    }
+}
+
 fn api_route(request: &Request, context: &mut Context, name: &str) -> Reply {
     let given = request.header("x-driftwall-token").unwrap_or_default();
     if !matches(given.as_bytes(), context.token.as_bytes()) {
         return Reply::error(401, "missing or wrong token");
     }
+    let endpoint = match Endpoint::of(&request.method, name) {
+        Ok(endpoint) => endpoint,
+        Err(405) => return Reply::error(405, "method not allowed"),
+        Err(_) => return Reply::error(404, "not found"),
+    };
     let Some(session) = context.session.as_mut() else {
         if request.method == "GET" {
             return Reply::json(202, &json!({ "building": true }));
@@ -163,30 +219,23 @@ fn api_route(request: &Request, context: &mut Context, name: &str) -> Reply {
             Err(refusal) => refusal,
         };
     };
-    match (request.method.as_str(), name) {
-        ("GET", "version") => api::version(session),
-        ("GET", "state") => api::state(session),
-        ("GET", "svg") => api::svg(session),
-        ("GET", node) if node.starts_with("node/") => {
-            api::node(session, node.strip_prefix("node/").unwrap_or_default())
-        }
-        ("POST", "layout" | "edit" | "review/accept" | "review/reject") => {
+    match endpoint {
+        Endpoint::Version => api::version(session),
+        Endpoint::State => api::state(session),
+        Endpoint::Svg => api::svg(session),
+        Endpoint::Node(id) => api::node(session, id),
+        post => {
             let body = match post_body(request) {
                 Ok(body) => body,
                 Err(refusal) => return refusal,
             };
-            match name {
-                "layout" => api::layout(session, body),
-                "edit" => api::edit(session, body),
-                "review/accept" => api::accept(session, body),
+            match post {
+                Endpoint::Layout => api::layout(session, body),
+                Endpoint::Edit => api::edit(session, body),
+                Endpoint::Accept => api::accept(session, body),
                 _ => api::reject(session, body),
             }
         }
-        (
-            _,
-            "version" | "state" | "svg" | "layout" | "edit" | "review/accept" | "review/reject",
-        ) => Reply::error(405, "method not allowed"),
-        _ => Reply::error(404, "not found"),
     }
 }
 
@@ -204,5 +253,23 @@ fn post_body(request: &Request) -> Result<&[u8], Reply> {
     match &request.body {
         Body::Read(body) => Ok(body),
         Body::TooBig => Err(Reply::error(413, "body over 1 MiB")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_endpoint_is_judged_by_name_and_method_before_the_session_exists() {
+        assert_eq!(Endpoint::of("GET", "version"), Ok(Endpoint::Version));
+        assert_eq!(Endpoint::of("GET", "node/a/b"), Ok(Endpoint::Node("a/b")));
+        assert_eq!(Endpoint::of("POST", "edit"), Ok(Endpoint::Edit));
+        assert_eq!(Endpoint::of("POST", "version"), Err(405));
+        assert_eq!(Endpoint::of("GET", "edit"), Err(405));
+        assert_eq!(Endpoint::of("DELETE", "state"), Err(405));
+        assert_eq!(Endpoint::of("POST", "node/a"), Err(405));
+        assert_eq!(Endpoint::of("GET", "nothing"), Err(404));
+        assert_eq!(Endpoint::of("POST", "review"), Err(404));
     }
 }

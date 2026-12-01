@@ -102,6 +102,32 @@ pub(super) fn slash_path(path: &Path) -> String {
     }
 }
 
+/// `text` for one line of text output: a backslash, a line break and a tab are written as `\\`,
+/// `\n`, `\r` and `\t`, as baseline keys are, so a file name cannot split a line.
+pub(super) fn one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// A path as text output prints it: `/` separators, and [`one_line`] escapes.
+pub(super) fn text_path(path: &Path) -> String {
+    one_line(&slash_path(path))
+}
+
+/// `message` for text output: line breaks escaped, so a file name inside it cannot split a line.
+pub(super) fn one_line_message(message: &str) -> String {
+    message.replace('\n', "\\n").replace('\r', "\\r")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

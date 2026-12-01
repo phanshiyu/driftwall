@@ -30,6 +30,8 @@ mod excluded_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod matrix_tests;
+#[cfg(test)]
 mod nested_tests;
 #[cfg(test)]
 mod open_order_tests;
@@ -37,6 +39,8 @@ mod open_order_tests;
 mod package_tests;
 #[cfg(test)]
 mod resolution_tests;
+#[cfg(test)]
+mod structure_tests;
 #[cfg(test)]
 mod test_edge_tests;
 #[cfg(test)]

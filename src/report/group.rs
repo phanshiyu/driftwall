@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use crate::results::{LintReport, Violation, ViolationKind};
 
-use super::common::{kind_str, plural, severity_str, slash_path};
+use super::common::{kind_str, one_line_message, plural, severity_str, slash_path, text_path};
 
 /// The separator `Baseline::apply` puts before its note, which a group shows once.
 const BASELINE_NOTE: &str = "; the baseline allows ";
@@ -69,21 +69,22 @@ fn write_single(out: &mut String, found: &Violation) {
 fn write_head(out: &mut String, found: &Violation, message: &str) {
     // why: fmt::Write into a String is infallible, so the discarded Result carries no error.
     if let Some(at) = &found.at {
-        let _ = write!(out, "{}:{}: ", slash_path(&at.file), at.line);
+        let _ = write!(out, "{}:{}: ", text_path(&at.file), at.line);
     }
     let mark = if found.test_only { " (test code)" } else { "" };
     let _ = writeln!(
         out,
-        "{}[{}]{mark}: {message}",
+        "{}[{}]{mark}: {}",
         severity_str(found.severity),
-        kind_str(found.kind)
+        kind_str(found.kind),
+        one_line_message(message)
     );
 }
 
 fn write_hint(out: &mut String, found: &Violation) {
     if let Some(hint) = &found.hint {
         // why: fmt::Write into a String is infallible, so the discarded Result carries no error.
-        let _ = writeln!(out, "  hint: {hint}");
+        let _ = writeln!(out, "  hint: {}", one_line_message(hint));
     }
 }
 
@@ -97,10 +98,10 @@ fn write_group(out: &mut String, members: &[&Violation]) {
     for site in members {
         // why: fmt::Write into a String is infallible, so the discarded Result carries no error.
         if let Some(at) = &site.at {
-            let _ = write!(out, "  at {}:{}", slash_path(&at.file), at.line);
+            let _ = write!(out, "  at {}:{}", text_path(&at.file), at.line);
         }
         let detail: Vec<String> = [
-            site.site.target.as_deref().map(slash_path),
+            site.site.target.as_deref().map(text_path),
             site.site.symbol.as_ref().map(|name| format!("`{name}`")),
         ]
         .into_iter()

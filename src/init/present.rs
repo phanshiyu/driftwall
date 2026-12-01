@@ -287,7 +287,7 @@ fn sanitize(label: &str) -> String {
         .chars()
         .map(|c| match c {
             '"' => '\'',
-            '\n' | '\r' => ' ',
+            other if other.is_control() => ' ',
             other => other,
         })
         .collect()

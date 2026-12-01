@@ -13,6 +13,18 @@ fn a_relative_import_of_a_namespace_directory_is_ignored() {
 }
 
 #[test]
+fn a_name_imported_from_a_relative_namespace_directory_is_ignored() {
+    let repo = repo(&[
+        ("pkg/sub/mod.py", ""),
+        (
+            "pkg/main.py",
+            "from .sub import x\nfrom .nothing import y\n",
+        ),
+    ]);
+    assert_eq!(repo.unresolved("pkg/main.py"), pairs(&[(2, ".nothing")]));
+}
+
+#[test]
 fn a_relative_import_of_nothing_is_still_unresolved() {
     let repo = repo(&[("pkg/main.py", "from . import sub\n")]);
     assert_eq!(repo.unresolved("pkg/main.py"), pairs(&[(1, ".")]));

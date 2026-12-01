@@ -76,7 +76,7 @@ fn edition(root: &Path, dir: &Path, manifest: &Table) -> Option<String> {
         .filter_map(|text| toml::from_str::<Table>(&text).ok())
         .find_map(|above| above.get("workspace")?.as_table().cloned());
     let workspace = workspace.filter(|_| inherited)?;
-    let text = workspace.get("package")?.get("edition");
+    let text = workspace.get("package").and_then(|p| p.get("edition"));
     // why: a workspace that sets no edition leaves its members at Cargo's default.
     text.map_or_else(
         || Some("2015".to_owned()),

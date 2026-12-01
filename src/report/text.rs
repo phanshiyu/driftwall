@@ -188,4 +188,22 @@ driftwall: 0 errors, 1 warning
     fn output_is_deterministic() {
         assert_eq!(render_text(&mixed()), render_text(&mixed()));
     }
+
+    #[test]
+    fn a_file_name_with_a_line_break_stays_on_one_line() {
+        let report = LintReport {
+            violations: vec![violation(
+                ViolationKind::UnmappedFile,
+                Severity::Error,
+                Some(("src/a\nb\\c.rs", 3)),
+                "src/a\nb\\c.rs has no owning node",
+                None,
+            )],
+        };
+        let expected = "\
+src/a\\nb\\\\c.rs:3: error[unmapped-file]: src/a\\nb\\c.rs has no owning node
+driftwall: 1 error, 0 warnings
+";
+        assert_eq!(render_text(&report), expected);
+    }
 }

@@ -16,7 +16,8 @@ let current = null;
 
 // why: in review the Accept bar replaces the tab bar, and sheets and the map end above it.
 const barHeight = () => $("bottombar").offsetHeight + (document.body.classList.contains("reviewing") ? ($("review").querySelector(".rv-actions")?.offsetHeight ?? 0) : 0);
-const snaps = () => sheetSnaps(window.innerHeight, barHeight());
+const topHeight = () => $("topbar").offsetHeight + ($("review").hidden ? 0 : $("review").offsetHeight);
+const snaps = () => sheetSnaps(window.innerHeight, barHeight(), topHeight());
 
 /** Tells the canvas how much of its edges the bars and the open sheet cover. */
 export function measure() {

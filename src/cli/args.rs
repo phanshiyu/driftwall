@@ -327,6 +327,15 @@ pub enum LintFormat {
     Sarif,
 }
 
+/// A `--depth` of at least 1, as `render --depth` takes.
+fn positive_depth(text: &str) -> Result<usize, String> {
+    match text.parse::<usize>() {
+        Ok(0) => Err("depth must be at least 1".to_owned()),
+        Ok(depth) => Ok(depth),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Arguments of `driftwall init`.
 #[expect(
     clippy::struct_excessive_bools,
@@ -338,7 +347,7 @@ pub struct InitArgs {
     #[arg(value_name = "PATH", default_value = DEFAULT_PATH)]
     pub path: PathBuf,
     /// Directory depth at which nodes are cut [default: chosen from the layout].
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", value_parser = positive_depth)]
     pub depth: Option<usize>,
     /// Contract file to write, relative to PATH [default: architecture.mmd].
     #[arg(long, value_name = "FILE")]
@@ -356,7 +365,7 @@ pub struct InitArgs {
     ///
     /// Ranks the styles by the work left: lint findings of the contract each would write, and
     /// files no role claims.
-    #[arg(long, conflicts_with_all = ["style", "depth", "no_tags", "map"])]
+    #[arg(long, conflicts_with_all = ["style", "depth", "no_tags", "map", "force"])]
     pub suggest: bool,
     /// Write a built-in architecture as the contract: its arrows only, the gap left to `lint`.
     ///

@@ -388,9 +388,13 @@ fn relative_stub_is_not_resolved_to() {
 
 #[test]
 fn one_unresolved_name_does_not_hide_a_resolved_one() {
+    let got = py_at("from . import b, c", "pkg/m.py", &["pkg/b.py"]);
+    assert_eq!(targets(&got), ["pkg/b.py"]);
+    assert_eq!(unresolved_specifiers(&got), ["."]);
+    // why: `a` is a namespace directory, so a name missing from it is ignored, as for an absolute one.
     let got = py_at("from .a import b, c", "pkg/m.py", &["pkg/a/b.py"]);
     assert_eq!(targets(&got), ["pkg/a/b.py"]);
-    assert_eq!(unresolved_specifiers(&got), [".a"]);
+    assert_eq!(unresolved_specifiers(&got), Vec::<&str>::new());
 }
 
 #[test]
