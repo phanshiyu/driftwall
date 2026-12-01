@@ -253,3 +253,23 @@ fn rust_name_that_leads_back_to_the_importer_is_not_an_import() {
     ];
     assert_eq!(sites(&files, "src/ui/tone.rs"), []);
 }
+
+#[test]
+fn rust_glob_source_defining_a_module_is_followed_for_that_name() {
+    for module in ["pub mod tone { pub fn f() {} }\n", "pub mod tone;\n"] {
+        let mut files = vec![
+            ("src/lib.rs", "mod ui;\nmod app;\n"),
+            ("src/ui/mod.rs", "mod a;\npub use a::*;\n"),
+            ("src/ui/a.rs", module),
+            ("src/app.rs", "use crate::ui::tone;\n"),
+        ];
+        if module.ends_with(";\n") {
+            files.push(("src/ui/a/tone.rs", "pub fn f() {}\n"));
+        }
+        let got = sites(&files, "src/app.rs");
+        assert!(
+            got.iter().all(|(_, target, _)| target != "src/ui/mod.rs"),
+            "{module}: {got:?}"
+        );
+    }
+}

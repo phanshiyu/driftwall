@@ -43,13 +43,20 @@ impl Env<'_> {
     /// `path` as it reads in `importer`: in a 2015 crate a `use` path starts at the crate root and
     /// so does a leading `::`, unless the first name is a dependency, a library crate of the
     /// repository (a binary reaches its own package's library through `extern crate`), or `std`,
-    /// `core` or `alloc`. Any other path is unchanged.
-    pub fn read<'s>(&self, path: WrittenPath<'s>, importer: &Path) -> WrittenPath<'s> {
+    /// `core` or `alloc`, and is no module of the crate root (`in_root`): a crate-root module of
+    /// that name is what rustc's 2015 rules find, from any file. Any other path is unchanged.
+    pub fn read<'s>(
+        &self,
+        path: WrittenPath<'s>,
+        importer: &Path,
+        in_root: impl Fn(&str) -> bool,
+    ) -> WrittenPath<'s> {
         match self.manifest_of(importer) {
             Some(found) if found.edition_2015 => path.rooted(|name| {
-                matches!(name, "std" | "core" | "alloc")
-                    || found.names.contains(name)
-                    || self.crates.contains_key(name)
+                !in_root(name)
+                    && (matches!(name, "std" | "core" | "alloc")
+                        || found.names.contains(name)
+                        || self.crates.contains_key(name))
             }),
             _ => path,
         }

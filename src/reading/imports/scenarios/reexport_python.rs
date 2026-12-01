@@ -55,3 +55,24 @@ fn a_name_reexported_twice_from_one_file_is_followed() {
     ];
     assert_eq!(sites(&files, "main.py"), [site(1, "pkg/fast.py", "f")]);
 }
+
+#[test]
+fn a_non_literal_all_addition_makes_the_names_of_a_star_source_unknown() {
+    for addition in [
+        "__all__ += other",
+        "__all__.extend(other)",
+        "__all__.append(other)",
+    ] {
+        let module = format!("__all__ = [\"one\"]\n{addition}\ndef one(): pass\ndef two(): pass\n");
+        let files = [
+            ("pkg/__init__.py", "from .a import *\n"),
+            ("pkg/a.py", module.as_str()),
+            ("main.py", "from pkg import one, two\n"),
+        ];
+        assert_eq!(
+            sites(&files, "main.py"),
+            [site(1, "pkg/__init__.py", "one,two")],
+            "{addition}"
+        );
+    }
+}

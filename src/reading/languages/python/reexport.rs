@@ -81,6 +81,7 @@ fn assignment(statement: Node<'_>, source: &str, table: &mut Table) {
                 return;
             };
             if left == "__all__" {
+                table.all_unknown = false;
                 table.all = inner
                     .child_by_field_name("right")
                     .and_then(|right| string_list(right, source));
@@ -139,12 +140,12 @@ fn assignment(statement: Node<'_>, source: &str, table: &mut Table) {
 /// Adds `added` to the names `__all__` lists; `None` (not a literal) or an unknown base leaves
 /// the names unknown.
 fn extend_all(table: &mut Table, added: Option<BTreeSet<String>>) {
-    table.all = match (table.all.take(), added) {
-        (Some(mut all), Some(added)) => {
-            all.extend(added);
-            Some(all)
-        }
-        _ => None,
+    table.all = if let (Some(mut all), Some(added)) = (table.all.take(), added) {
+        all.extend(added);
+        Some(all)
+    } else {
+        table.all_unknown = true;
+        None
     };
 }
 

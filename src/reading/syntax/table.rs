@@ -22,6 +22,9 @@ pub struct Table {
     pub local: BTreeSet<String>,
     /// For Python, the names `__all__` lists, which decide what a glob of this file exports.
     pub all: Option<BTreeSet<String>>,
+    /// For Python, whether `__all__` was extended by something that is not a literal, so the names
+    /// a glob of this file exports are unknown.
+    pub all_unknown: bool,
     /// For Python, whether a glob exports only the names that do not start with `_`.
     pub public_only: bool,
     /// The lines of the re-export statements, which keep their own edge.

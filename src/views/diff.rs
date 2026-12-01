@@ -164,8 +164,25 @@ fn rule_lines(contract: &Contract) -> BTreeSet<String> {
                 .and_then(|rest| rest.split([':', ' ']).next());
             word.is_some_and(|word| RULE_KEYWORDS.contains(&word))
         })
-        .map(str::to_owned)
+        .map(sorted_names)
         .collect()
+}
+
+/// `line` with the names of a `packages` or `forbid-packages` rule sorted: their order is not a
+/// change, as for `exports`. Any other line is returned unchanged.
+fn sorted_names(line: &str) -> String {
+    let is_package_rule = ["%% packages ", "%% forbid-packages "]
+        .iter()
+        .any(|prefix| line.starts_with(prefix));
+    let Some((head, names)) = line.split_once(':').filter(|_| is_package_rule) else {
+        return line.to_owned();
+    };
+    let mut names: Vec<&str> = names.split(',').map(str::trim).collect();
+    names.sort_unstable();
+    if names == [""] {
+        return format!("{head}:");
+    }
+    format!("{head}: {}", names.join(", "))
 }
 
 /// The nodes both contracts declare that sit in different boundaries, sorted by node.
@@ -260,6 +277,15 @@ mod tests {
         let d = diff_of(old, new);
         assert_eq!(d.rules_added, vec!["%% budget a: files 4".to_owned()]);
         assert_eq!(d.rules_removed, vec!["%% budget a: files 3".to_owned()]);
+    }
+
+    #[test]
+    fn the_order_of_package_names_is_not_a_change() {
+        let old = "flowchart LR\n  a\n  %% packages a: x, y\n  %% forbid-packages a: p, q\n";
+        let new = "flowchart LR\n  a\n  %% packages a: y, x\n  %% forbid-packages a: q, p\n";
+        assert!(diff_of(old, new).is_empty());
+        let other = "flowchart LR\n  a\n  %% packages a: x, z\n  %% forbid-packages a: p, q\n";
+        assert!(!diff_of(old, other).is_empty());
     }
 
     #[test]

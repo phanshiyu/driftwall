@@ -426,6 +426,17 @@ impl Site {
         (matched == written.len()).then_some(file)
     }
 
+    /// Whether the crate root of this site has a module file named `name` (`<name>.rs` or
+    /// `<name>/mod.rs` beside the root file, or one `#[path]` placed there).
+    pub fn root_declares(
+        &self,
+        name: &str,
+        known: &BTreeSet<PathBuf>,
+        paths: &PathModules,
+    ) -> bool {
+        self.root.deepest_file(&[name], known, paths).1 == 1
+    }
+
     /// The site of a path written in `file`, inside the inline `mod name { }` blocks `inline`
     /// listed outermost first. `None` when `file` belongs to no crate.
     pub fn of(

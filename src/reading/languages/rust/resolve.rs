@@ -165,7 +165,9 @@ pub(super) fn through_bindings<'s>(
     files: &Files<'_>,
     env: &Env<'_>,
 ) -> WrittenPath<'s> {
-    let path = &env.read(path.clone(), importer);
+    let in_root =
+        |name: &str| site.is_some_and(|site| site.root_declares(name, files.known, env.paths));
+    let path = &env.read(path.clone(), importer, in_root);
     // why: `self::z::A` reads `z` in the file's own module, so a name the file bound is looked up like a leading one.
     let (skipped, name) = match (path.first_name(), path.self_name()) {
         (Some(name), _) => (1, name),
@@ -178,7 +180,7 @@ pub(super) fn through_bindings<'s>(
                 .target(importer, site, files, env)
                 .is_some_and(|(_, used)| used == Symbol::All) =>
         {
-            path.with_leading_replaced(skipped, &env.read(prefix, importer))
+            path.with_leading_replaced(skipped, &env.read(prefix, importer, in_root))
         }
         _ => path.clone(),
     }

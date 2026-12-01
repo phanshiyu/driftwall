@@ -137,8 +137,8 @@ fn setup_cfg(text: &str) -> Vec<String> {
     let mut entries: Vec<String> = ini
         .get("options", "package_dir")
         .into_iter()
-        .flat_map(str::lines)
-        .filter_map(|line| line.trim().strip_prefix('='))
+        .flat_map(|value| value.split(['\n', ',']))
+        .filter_map(|entry| entry.trim().strip_prefix('='))
         .map(|target| target.trim().to_owned())
         .collect();
     entries.extend(list(ini.get("options.packages.find", "where")));
@@ -294,6 +294,12 @@ packages = "x"
     }
 
     #[test]
+    fn a_lone_string_is_a_list_of_one_in_every_pyproject_list_but_not_in_poetry_packages() {
+        let text = "[tool.pyright]\nextraPaths = \"a\"\n[tool.basedpyright]\nextraPaths = \"b\"\n[tool.setuptools.packages.find]\nwhere = \"c\"\n[tool.hatch.build.targets.wheel]\npackages = \"d/e\"\n[tool.poetry]\npackages = \"f\"\n";
+        assert_eq!(pyproject(text), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
     fn setup_cfg_package_dir_and_find_and_pytest_are_read() {
         let text = "[metadata]\nname = x\n\n[options]\npackages = find:\npackage_dir =\n    =lib\n    other = elsewhere\n\n[options.packages.find]\nwhere = src, extra\n\n[tool:pytest]\npythonpath = scripts\n    .\n";
         assert_eq!(setup_cfg(text), ["lib", "src", "extra", "scripts", "."]);
@@ -305,6 +311,18 @@ packages = "x"
         assert_eq!(
             setup_cfg("[options]\n# comment\npackage_dir: =lib\n"),
             ["lib"]
+        );
+    }
+
+    #[test]
+    fn setup_cfg_package_dir_dict_on_one_line_is_comma_separated() {
+        assert_eq!(
+            setup_cfg("[options]\npackage_dir = other=x, =lib\n"),
+            ["lib"]
+        );
+        assert_eq!(
+            setup_cfg("[options]\npackage_dir = =src,other=x\n"),
+            ["src"]
         );
     }
 

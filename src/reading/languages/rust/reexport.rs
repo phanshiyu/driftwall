@@ -17,7 +17,7 @@ use crate::reading::syntax::table::Table;
 
 /// The item kinds whose `name` is a name of the module an import can use as a symbol. A `mod` is
 /// not one: a module is looked up as a file, and `mod parse; pub use parse::parse;` re-exports a
-/// function that shares its name.
+/// function that shares its name. Only a `pub mod` is added to the defined names, see [`table`].
 const ITEMS: [&str; 8] = [
     "function_item",
     "struct_item",
@@ -64,6 +64,11 @@ pub fn table(tree: &Tree, source: &str, file: &Path, files: &Files<'_>, env: &En
                 }
             }
         } else if item.kind() == "mod_item" && is_public(item) {
+            // why: a public module is a name the file defines, so a glob of the file can export it.
+            let name = item
+                .child_by_field_name("name")
+                .and_then(|name| name.utf8_text(source.as_bytes()).ok());
+            table.local.extend(name.map(str::to_owned));
             inline_module(item, source, file, (&bindings, files, env), &mut table);
         }
     }

@@ -197,6 +197,9 @@ fn can_export(
     {
         return Can::No;
     }
+    if table.all_unknown {
+        return Can::Unknown;
+    }
     if table.local.contains(name)
         || table.names.contains_key(name)
         || table.modules.contains_key(name)

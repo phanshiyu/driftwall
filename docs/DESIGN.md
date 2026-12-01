@@ -1784,7 +1784,10 @@ each, these files are read, in this order, and give roots in the order written:
 A root is relative to the directory of the configuration that names it, `.` being that directory
 itself; it is normalised lexically. An entry that is absolute, leaves the repository, or is not a
 string is dropped. A list setting is an array of strings in TOML and JSON, and in the INI files a list
-separated by commas or whitespace (a lone string works everywhere). A `package-dir` entry for a named
+separated by commas or whitespace. In `pyproject.toml` a lone string is also a list of one for every
+list setting above (`pythonpath`, `extraPaths`, `where`, hatch `packages`), except `[tool.poetry]
+packages`, which is an array of tables. In `pyrightconfig.json` a lone string for `extraPaths` gives
+nothing, as pyright requires an array there. A `package-dir` entry for a named
 package, other tables of `pyproject.toml` and every other file (`tox.ini`, a `Makefile`, an
 environment variable such as `PYTHONPATH`) are not read. A file that cannot be read or parsed, or a
 setting of the wrong type, is skipped silently like a malformed `Cargo.toml`, and the other files still
@@ -1940,7 +1943,10 @@ not an edge. A path that finds no module file falls back to the crate root file.
   any other path) is `crate::` too. The exception is a first name that is a dependency of the
   manifest (renamed ones included), a library crate of the repository (a binary reaches its own
   package's library through `extern crate`), or `std`, `core`, `alloc`: that is the extern crate,
-  as above.
+  as above. The exception yields to a module of the crate root: with `mod a_lib;` in the crate
+  root and a dependency `a-lib`, `use a_lib::A;` and `::a_lib::A` in any file of the crate are the
+  local module (the crate-root module of that name wins, as rustc's 2015 rules find it), not the
+  extern crate.
   Paths that are not `use` paths and have no leading `::` are unchanged: relative to the module
   and through bindings. Re-exports are read the same way. Every other edition reads as above.
 - **Renamed dependencies.** `alpha = { path = "../a-lib", package = "a-lib" }` in the `[dependencies]`,
@@ -2281,7 +2287,8 @@ language's section, then each name it uses is followed.
 - **Chains.** A re-export of a re-export is followed to the end. A walk that meets a name it
   already passed (a cycle) follows nothing: the site stays on the module it named.
 - **Defined locally wins.** A module that defines a name (a top-level item in Rust, a declaration
-  or `export` in TypeScript, a top-level `def`, `class` or assignment in Python) and also
+  or `export` in TypeScript, a top-level `def`, `class` or assignment in Python; in Rust a `pub mod`
+  is a defined name too, inline or a file) and also
   re-exports it keeps the name: the site stays on that module.
 - **Globs.** `pub use x::*;` (Rust), `export * from './x'` (TypeScript and JavaScript) and `from .x
   import *` (Python) re-export every name `x` exports. A name is followed through globs only when
@@ -2334,7 +2341,8 @@ language's section, then each name it uses is followed.
   module that imports a name is not a facade. When a star source defines `__all__` as a list or
   tuple of string literals, that list is the names it can export through a glob, together with the
   literals added by `__all__ += [..]` (or a tuple), `__all__.extend([..])` and `__all__.append("x")`
-  (an addition that is not a literal makes the names unknown); otherwise they are
+  (an addition that is not a literal makes the names unknown: no name is followed through a glob of
+  that file, and the import stays on the facade); otherwise they are
   its public names (no leading underscore). A name that two `from .x import n` statements re-export
   from different files (a `try`/`except ImportError` fallback) is ambiguous and, as a name bound
   twice in Rust, is followed to neither: the site stays on the `__init__.py`. A name that is a submodule is a module binding, not
@@ -3299,8 +3307,8 @@ section below is empty, and then absent from text, when nothing of its kind chan
 
 **Rules changed.** A `rules changed:` section lists each rule directive line the new contract
 renders and the old one does not (`  + %% order: app > core`) and the reverse (`  - ...`). The text
-is the line as `render` writes it, so spacing, the order of nodes inside a line and the order of
-lines are not changes; a directive whose content changed is a removed line and an added line. The
+is the line as `render` writes it, so spacing, the order of nodes inside a line, the order of the names of a
+`%% packages` or `%% forbid-packages` line and the order of lines are not changes; a directive whose content changed is a removed line and an added line. The
 directives are `%% order`, `%% order open`, `%% isolated`, `%% each`, `%% budget`, `%% tests`,
 `%% packages`, `%% forbid-packages`, `%% facade`, `%% deny` (one line per denial) and `%% no-cycles` (both forms). `%% exports` keeps
 its own `+ exports` lines and `%% map` lines are reported through the files they move (below), so

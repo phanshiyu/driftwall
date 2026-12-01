@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- `diff` does not report a `%% packages` or `%% forbid-packages` line whose names only changed order. Rust: a `pub mod` of a glob source counts as a name it defines. Python: `setup.cfg` `package_dir = other=x, =lib` on one line is read; `__all__` extended by a non-literal makes the names of a glob source unknown, as DESIGN says. DESIGN.md now states where a lone string is a list and that a crate-root module wins over a same-named dependency in 2015.
 - `init` writes a label without control characters (a tab in a directory name is a space); the `ignored-tag-files` warning says `1 .arch file is not read`; `init --depth 0` and `init --suggest --force` are usage errors, as `render --depth 0` is; `studio --propose --focus X` is a usage error when neither the proposal nor the contract has `X`; the text of `lint` and `diff` escapes a line break, tab or backslash in a file name, as baseline keys are.
 - `render --format svg` of a dense graph no longer takes minutes: with more than 600 arrows the router hurries (300 nodes and 3 000 arrows: 110 s, now under 2 s; 2 000 and 20 000: now about 20 s), at the price of routes that are good, not the cheapest. A Svelte file of thousands of `{#await import(..)}` blocks is read in linear time.
 - Python: `from .sub import x` of a namespace directory (no `__init__.py`) is ignored, not an `unresolved-import`, as the absolute form is. Rust: a member whose workspace has no `[workspace.package]` table at all is edition 2015, as a workspace that sets no edition is. DESIGN.md says a path in a generic argument is followed (it always was).
@@ -49,6 +50,7 @@
 - The editor refuses a label of only whitespace like an empty one.
 - Studio page: Retry on "Studio stopped" against a restarted server says so, with no page error; Esc cancels a drag (node, arrow, boundary, box selection); quick zoom steps add up; a rectangle with no node inside no longer writes an empty boundary and breaks the inspector; a refused description save keeps the field live; the menu's Delete acts on what the menu was opened on; a name cut with an ellipsis no longer ends in half an emoji; a new node named `End` or `Class` gets a safe id.
 - Studio: a request answered `503 busy` is never served afterwards, so an edit reported as failed can no longer land later.
+- Rust 2015: a crate-root module named like a dependency wins over the extern crate in every file of the crate, not only in the root file.
 
 ## 0.7.0 - 2026-11-30
 

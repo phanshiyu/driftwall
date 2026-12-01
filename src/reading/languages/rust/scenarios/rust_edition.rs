@@ -182,3 +182,21 @@ fn a_binary_reaches_its_own_library_crate_in_2015() {
             .any(|(line, target)| *line == 2 && target == "src/lint.rs")
     );
 }
+
+#[test]
+fn a_crate_root_module_named_like_a_dependency_wins_in_every_file() {
+    let repo = repo(&[
+        ("a_lib/Cargo.toml", "[package]\nname = \"a-lib\"\n"),
+        ("a_lib/src/lib.rs", "pub struct A;\n"),
+        ("Cargo.toml", &manifest("", "a-lib = \"1\"")),
+        ("src/lib.rs", "pub mod a_lib;\npub mod b;\nuse a_lib::A;\n"),
+        ("src/a_lib.rs", "pub struct A;\n"),
+        ("src/b.rs", "use a_lib::A;\nfn f() { ::a_lib::A; }\n"),
+    ]);
+    assert_eq!(repo.edges("src/lib.rs"), pairs(&[(3, "src/a_lib.rs")]));
+    // why: a 2015 `use` path and a leading `::` start at the crate root, whatever file holds them.
+    assert_eq!(
+        repo.edges("src/b.rs"),
+        pairs(&[(1, "src/a_lib.rs"), (2, "src/a_lib.rs")])
+    );
+}
