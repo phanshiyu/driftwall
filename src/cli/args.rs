@@ -124,7 +124,7 @@ pub struct RenderArgs {
     ///
     /// `svg` draws the layers, the arrow kinds and every id the parser accepts. With `--built` it
     /// shows what the code says: edge status and import counts, budget bars and finding counts. It
-    /// does not take `--focus`, `--short-labels`, `--update` or `--check`.
+    /// does not take `--focus`, `--update` or `--check`.
     #[arg(long, value_enum, default_value_t = RenderFormat::Mermaid)]
     pub format: RenderFormat,
     /// Draw every boundary at this depth (top level is 1) as one box, contents hidden.

@@ -3655,7 +3655,9 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
 The JSON of a `Drawing` has `layers` as bands (`boundary`, `y`, `h`) and, for each edge, `points`,
 the corners of its path before they are rounded.
 
-`--format svg` does not take `--focus`, `--short-labels`, `--update` or `--check` (exit 2).
+`--format svg` does not take `--focus`, `--update` or `--check` (exit 2). `--short-labels` cuts
+every node and boundary label before its first `:` as in the Mermaid picture, the id standing in
+for an empty cut, before the layout, so the boxes are sized for the short text.
 
 #### Atlas (semantic zoom)
 

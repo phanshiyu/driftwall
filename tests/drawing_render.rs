@@ -133,7 +133,42 @@ fn mermaid_stays_the_default_and_svg_refuses_the_mermaid_only_flags() {
         assert_eq!(output.status.code(), Some(2), "{flag:?}");
         assert!(err(&output).contains(flag[0]), "{}", err(&output));
     }
+}
+
+#[test]
+fn short_labels_cut_the_svg_labels_before_their_first_colon() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("architecture.mmd"),
+        "flowchart LR\n  subgraph core[\"Core: the rules every feature shares\"]\n    sim[\"sim: the deterministic step of the world\"]\n    io[\": nothing before the colon\"]\n  end\n  plain[\"no colon here\"]\n  sim --> io\n",
+    )
+    .unwrap();
+    let full = out(&run(dir.path(), &["render", "--format", "svg"]));
+    assert!(full.contains("the deterministic"), "{full}");
     let output = run(dir.path(), &["render", "--format", "svg", "--short-labels"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(err(&output).contains("--short-labels"));
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    let short = out(&output);
+    xml::well_formed(&short).unwrap();
+    assert!(!short.contains("deterministic"), "{short}");
+    assert!(!short.contains("every feature"), "{short}");
+    assert!(short.contains(">sim<"), "{short}");
+    assert!(short.contains(">Core<"), "{short}");
+    assert!(
+        short.contains(">io<"),
+        "the id stands in for an empty cut: {short}"
+    );
+    assert!(short.contains("no colon here"), "{short}");
+    let with_depth = run(
+        dir.path(),
+        &[
+            "render",
+            "--format",
+            "svg",
+            "--short-labels",
+            "--depth",
+            "1",
+        ],
+    );
+    assert_eq!(with_depth.status.code(), Some(0), "{}", err(&with_depth));
+    assert!(out(&with_depth).contains(">Core<"));
 }

@@ -425,7 +425,7 @@ flowchart LR
   %% no-cycles: boundaries
   %% tests: isolated
   %% facade imports
-  %% budget cli: fan-out 11, files 15, lines 1975
+  %% budget cli: fan-out 11, files 15, lines 2000
   %% budget code: files 8, lines 1100, interface 26
   %% budget contract: files 8, lines 2300, interface 33
   %% budget diagram: fan-out 2, files 30, lines 12500, interface 10

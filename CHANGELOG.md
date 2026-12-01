@@ -10,6 +10,7 @@
 
 ### Changed
 
+- `render --format svg` takes `--short-labels`: every label is cut before its first `:` before the layout, so long `id: description` labels no longer widen the boxes.
 - A name with `::`, a `node:` builtin with a subpath or a scoped npm package with a subpath in a `%% packages` or `%% forbid-packages` line is a contract error (it never matched anything); DESIGN says a rule matches a package, never an item of it.
 
 ### Fixed

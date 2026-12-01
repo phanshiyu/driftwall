@@ -17,12 +17,11 @@ use crate::outcome::Outcome;
 /// Prints the SVG of the contract at `args.path`.
 ///
 /// # Errors
-/// `--focus`, `--short-labels`, `--update` or `--check` with the SVG, an unreadable or invalid
-/// contract, or a failed scan with `--built`.
+/// `--focus`, `--update` or `--check` with the SVG, an unreadable or invalid contract, or a failed
+/// scan with `--built`.
 pub fn run(args: &RenderArgs, options: &LintOptions) -> Result<Run> {
     for (flag, given) in [
         ("--focus", args.focus.is_some()),
-        ("--short-labels", args.short_labels),
         ("--update", args.update.is_some()),
         ("--check", args.check.is_some()),
     ] {
@@ -30,13 +29,16 @@ pub fn run(args: &RenderArgs, options: &LintOptions) -> Result<Run> {
             bail!("{flag} is for the Mermaid picture and does not go with --format svg");
         }
     }
-    let (contract, overlay) = if args.built {
+    let (mut contract, overlay) = if args.built {
         let observation = lint::observe(&args.path, options)?;
         let overlay = overlay(&observation);
         (observation.contract, Some(overlay))
     } else {
         (lint::read_contract(&args.path, &options.contract)?, None)
     };
+    if args.short_labels {
+        shorten(&mut contract);
+    }
     let collapsed = args
         .depth
         .map(|depth| at_depth(&contract, depth))
@@ -46,6 +48,22 @@ pub fn run(args: &RenderArgs, options: &LintOptions) -> Result<Run> {
         stdout: drawing::svg(&drawn),
         outcome: Outcome::Clean,
     })
+}
+
+/// Cuts every node and boundary label to the text before its first `:`, trimmed, as the Mermaid
+/// picture's `--short-labels` does. A label with nothing left is dropped, so the id stands in.
+fn shorten(contract: &mut Contract) {
+    let cut = |label: &str| {
+        let short = label.split_once(':').map_or(label, |(head, _)| head).trim();
+        (!short.is_empty()).then(|| short.to_owned())
+    };
+    for info in contract.nodes.values_mut() {
+        info.label = info.label.as_deref().and_then(cut);
+    }
+    contract.boundary_labels = std::mem::take(&mut contract.boundary_labels)
+        .into_iter()
+        .filter_map(|(id, label)| cut(&label).map(|short| (id, short)))
+        .collect();
 }
 
 /// Every boundary at `depth`, the top level being 1.
