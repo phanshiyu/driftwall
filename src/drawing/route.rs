@@ -7,8 +7,9 @@ use std::fmt::Write as _;
 use crate::contract::EdgeKind;
 
 use super::links::Link;
-use super::ortho::{Dir, Grid, Rect};
-use super::place::{Geo, Placed, num};
+use super::ortho::{Dir, Grid, Rect, Veil};
+use super::place::{Geo, Intrinsic, Placed, TITLE_FONT, TITLE_LINE, TITLE_PAD_X, TITLE_PAD_Y, num};
+use super::text;
 use super::tree::{Kind, Tree};
 use super::{DrawnEdge, Point};
 
@@ -28,6 +29,9 @@ const BASE_WIDTH: f64 = 1.6;
 const THIN_WIDTH: f64 = 1.0;
 /// The most a count adds to a stroke width.
 const MAX_GROWTH: f64 = 3.0;
+
+/// How far along a path the search for a free spot for a label moves at a time.
+const LABEL_STEP: f64 = 4.0;
 
 /// More arrows than this and the router stops looking for the best route of each.
 const BIG_DRAWING: usize = 600;
@@ -237,6 +241,30 @@ fn ports(
     points
 }
 
+/// The title text of every open boundary as an obstacle for the arrows that do not end on it: the
+/// text, inflated by `MARGIN` on the top and the sides and not at the bottom, where the ports of the
+/// first row stand.
+fn title_veils(tree: &Tree, boxes: &[Geo], intrinsic: &[Intrinsic]) -> Vec<Veil> {
+    (0..tree.items.len())
+        .filter(|at| tree.is_open_container(*at))
+        .filter_map(|at| {
+            let (geo, own) = (boxes.get(at)?, intrinsic.get(at)?);
+            let left = geo.x + TITLE_PAD_X;
+            let top = geo.y + TITLE_PAD_Y;
+            let wide = text::widest(&own.lines, TITLE_FONT, true).ceil();
+            Some(Veil {
+                rect: Rect {
+                    l: left - MARGIN,
+                    t: top - MARGIN,
+                    r: left + wide + MARGIN,
+                    b: top + TITLE_LINE * num(own.lines.len()),
+                },
+                owner: at,
+            })
+        })
+        .collect()
+}
+
 /// The point `MARGIN` px out of a port, through `side`.
 fn stub(port: (f64, f64), side: Side) -> (f64, f64) {
     match side {
@@ -248,7 +276,12 @@ fn stub(port: (f64, f64), side: Side) -> (f64, f64) {
 }
 
 /// Routes every link.
-pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
+pub fn route(
+    tree: &Tree,
+    links: &[Link],
+    placed: &Placed,
+    intrinsic: &[Intrinsic],
+) -> Vec<DrawnEdge> {
     let boxes = &placed.geo;
     let chosen: Vec<(Side, Side)> = links.iter().map(|link| sides(tree, boxes, link)).collect();
     let points = ports(boxes, links, &chosen);
@@ -269,6 +302,7 @@ pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
             b: g.y + g.h + MARGIN,
         })
         .collect();
+    let veils = title_veils(tree, boxes, intrinsic);
     let extra_x: Vec<f64> = stubs.iter().flat_map(|s| [s.0.0, s.1.0]).collect();
     let extra_y: Vec<f64> = stubs.iter().flat_map(|s| [s.0.1, s.1.1]).collect();
     let bounds = (
@@ -277,7 +311,7 @@ pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
         placed.width - MARGIN,
         placed.height - MARGIN,
     );
-    let mut grid = Grid::new(&obstacles, &extra_x, &extra_y, bounds);
+    let mut grid = Grid::new(&obstacles, &veils, &extra_x, &extra_y, bounds);
     if links.len() > BIG_DRAWING {
         grid.hurry();
     }
@@ -296,13 +330,23 @@ pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
         let (Some(&a), Some(&b)) = (points.get(&(at, false)), points.get(&(at, true))) else {
             continue;
         };
-        let found = grid.route(
-            sa,
-            from_side.outward(),
-            sb,
-            to_side.outward().opposite(),
-            link.to,
-        );
+        grid.ends(link.from, link.to);
+        let try_route = |grid: &mut Grid| {
+            grid.route(
+                sa,
+                from_side.outward(),
+                sb,
+                to_side.outward().opposite(),
+                link.to,
+            )
+        };
+        let mut found = try_route(&mut grid);
+        if found.is_none() {
+            // why: an arrow with no way round the titles may cross one; a title is not a node.
+            grid.titles_off(true);
+            found = try_route(&mut grid);
+            grid.titles_off(false);
+        }
         let middle = found.unwrap_or_else(|| vec![sa, (sa.0, sb.1), sb]);
         let mut path = vec![a];
         path.extend(middle);
@@ -311,11 +355,11 @@ pub fn route(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<DrawnEdge> {
             *slot = simplify(path);
         }
     }
-    nudge(links, &mut paths);
+    nudge(links, &veils, &mut paths);
     links
         .iter()
         .zip(paths)
-        .map(|(link, path)| edge(tree, link, &path))
+        .map(|(link, path)| edge(tree, link, &path, &obstacles))
         .collect()
 }
 
@@ -356,7 +400,7 @@ struct Run {
 
 /// Spreads the segments that lie on one line and overlap, when their arrows go to different
 /// targets, into lanes. The first and the last segment of an arrow stay on their ports.
-fn nudge(links: &[Link], paths: &mut [Vec<(f64, f64)>]) {
+fn nudge(links: &[Link], veils: &[Veil], paths: &mut [Vec<(f64, f64)>]) {
     let mut groups: BTreeMap<(bool, String), Vec<Run>> = BTreeMap::new();
     for (arrow, path) in paths.iter().enumerate() {
         for (at, pair) in path.windows(2).enumerate() {
@@ -411,6 +455,9 @@ fn nudge(links: &[Link], paths: &mut [Vec<(f64, f64)>]) {
         let Some(path) = paths.get_mut(arrow) else {
             continue;
         };
+        if sweeps_title(links.get(arrow), veils, path, (at, across, by)) {
+            continue;
+        }
         for point in path.iter_mut().skip(at).take(2) {
             if across {
                 point.1 += by;
@@ -419,6 +466,43 @@ fn nudge(links: &[Link], paths: &mut [Vec<(f64, f64)>]) {
             }
         }
     }
+}
+
+/// Whether moving the run that starts at point `at` of `path` sideways by `by` would sweep over the
+/// title of a boundary the arrow does not end on.
+fn sweeps_title(
+    link: Option<&Link>,
+    veils: &[Veil],
+    path: &[(f64, f64)],
+    (at, across, by): (usize, bool, f64),
+) -> bool {
+    let (Some(link), Some(a), Some(b)) = (link, path.get(at), path.get(at + 1)) else {
+        return false;
+    };
+    let (x0, x1, y0, y1) = if across {
+        (
+            a.0.min(b.0),
+            a.0.max(b.0),
+            a.1.min(a.1 + by),
+            a.1.max(a.1 + by),
+        )
+    } else {
+        (
+            a.0.min(a.0 + by),
+            a.0.max(a.0 + by),
+            a.1.min(b.1),
+            a.1.max(b.1),
+        )
+    };
+    veils.iter().any(|veil| {
+        let r = veil.rect;
+        veil.owner != link.from
+            && veil.owner != link.to
+            && x0 < r.r - 0.01
+            && x1 > r.l + 0.01
+            && y0 < r.b - 0.01
+            && y1 > r.t + 0.01
+    })
 }
 
 /// Gives each target in a cluster of overlapping runs its own lane.
@@ -444,8 +528,8 @@ fn lanes(links: &[Link], cluster: &[&Run], shifts: &mut Vec<(usize, usize, bool,
     }
 }
 
-fn edge(tree: &Tree, link: &Link, path: &[(f64, f64)]) -> DrawnEdge {
-    let (x, y) = halfway(path);
+fn edge(tree: &Tree, link: &Link, path: &[(f64, f64)], obstacles: &[Rect]) -> DrawnEdge {
+    let (x, y) = label_point(path, obstacles);
     DrawnEdge {
         from: tree.id(link.from).to_owned(),
         to: tree.id(link.to).to_owned(),
@@ -470,6 +554,49 @@ fn edge(tree: &Tree, link: &Link, path: &[(f64, f64)]) -> DrawnEdge {
 
 fn length(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).abs() + (a.1 - b.1).abs()
+}
+
+/// Where the label goes: half way along the path, or the nearest point to it along the path that is
+/// not inside an inflated obstacle, since a lane can leave a run closer to a box than the label is
+/// wide.
+fn label_point(path: &[(f64, f64)], obstacles: &[Rect]) -> (f64, f64) {
+    let total: f64 = path
+        .windows(2)
+        .filter_map(|p| Some(length(*p.first()?, *p.get(1)?)))
+        .sum();
+    let free = |at: (f64, f64)| {
+        !obstacles.iter().any(|o| {
+            at.0 > o.l + 0.01 && at.0 < o.r - 0.01 && at.1 > o.t + 0.01 && at.1 < o.b - 0.01
+        })
+    };
+    let half = total / 2.0;
+    for away in std::iter::successors(Some(0.0), |away| Some(away + LABEL_STEP))
+        .take_while(|away| *away <= half)
+    {
+        for sign in [1.0, -1.0] {
+            let at = along(path, total / 2.0 + sign * away);
+            if free(at) {
+                return at;
+            }
+        }
+    }
+    halfway(path)
+}
+
+/// The point `distance` along the path.
+fn along(path: &[(f64, f64)], distance: f64) -> (f64, f64) {
+    let mut left = distance;
+    for pair in path.windows(2) {
+        if let [a, b] = pair {
+            let long = length(*a, *b);
+            if left <= long && long > 0.0 {
+                let t = left / long;
+                return (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            }
+            left -= long;
+        }
+    }
+    path.last().copied().unwrap_or((0.0, 0.0))
 }
 
 /// The point half way along the path.

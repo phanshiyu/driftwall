@@ -209,6 +209,29 @@ mod support {
                     .map(|c| (&c.id, c.x, c.y, c.w, c.h)),
             );
             for ((x1, y1), (x2, y2)) in segments(e) {
+                let (tlx, thx, tly, thy) = (x1.min(x2), x1.max(x2), y1.min(y2), y1.max(y2));
+                for c in d.containers.iter().filter(|c| !c.collapsed) {
+                    if c.id == e.from || c.id == e.to {
+                        continue;
+                    }
+                    let widest = c
+                        .lines
+                        .iter()
+                        .map(|line| title_width(line))
+                        .fold(0.0, f64::max)
+                        .ceil();
+                    let (left, top) = (c.x + 12.0, c.y + 5.0);
+                    let bottom = top + c.lines.iter().map(|_| 15.0).sum::<f64>();
+                    let hit = tlx < left + widest - 0.01
+                        && thx > left + 0.01
+                        && tly < bottom - 0.01
+                        && thy > top + 0.01;
+                    assert!(
+                        !hit,
+                        "{tag}: {}->{} crosses the title of {}\n{text}",
+                        e.from, e.to, c.id
+                    );
+                }
                 assert!(
                     (x1 - x2).abs() < 0.06 || (y1 - y2).abs() < 0.06,
                     "{tag}: {}->{} has a slanted segment ({x1},{y1})-({x2},{y2})\n{text}",
@@ -246,6 +269,11 @@ mod support {
             let _ = writeln!(text, "  %% order: {}", tops.join(" > "));
         }
         text
+    }
+
+    /// The width in px of a boundary title line: 12 px bold, 7 % wider than regular.
+    pub fn title_width(text: &str) -> f64 {
+        note_width(text) / 11.0 * 12.0 * 1.07
     }
 
     /// The width in px of `text` at 11 px: Helvetica for ASCII, 1 em for the rest, as the drawing measures.

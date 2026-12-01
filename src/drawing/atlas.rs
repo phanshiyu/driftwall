@@ -181,7 +181,7 @@ fn one_level(contract: &Contract, overlay: Option<&Overlay>, full: &Arranged, le
         .collect();
     let tree = Tree::build(contract, &closed);
     let (found, internal) = links::build(contract, &tree, overlay);
-    let edges = route::route(&tree, &found, &full.placed)
+    let edges = route::route(&tree, &found, &full.placed, &full.intrinsic)
         .into_iter()
         .zip(&found)
         .map(|(mut edge, link)| {

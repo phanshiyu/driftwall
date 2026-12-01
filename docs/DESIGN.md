@@ -3621,7 +3621,13 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   ports where arrows leave are spread along the side in the order of the other ends. A boundary
   edge ends on the boundary's border.
 - Routing. Nodes and collapsed boundaries are obstacles, inflated by 10 px; no segment of an arrow
-  enters one other than its own ends, and a boundary's border is not an obstacle. The router is A* on
+  enters one other than its own ends, and a boundary's border is not an obstacle. The title text of
+  an open boundary (its rect, inflated by 10 px at the top and the sides and not at the bottom,
+  where the ports of the first row stand) is an obstacle for every arrow except one that ends on that
+  boundary, and the lanes of "after routing" never move a segment into one. An arrow with no route
+  that respects the titles is routed again with titles ignored, and only then takes the plain path.
+  A count label sits half way along its arrow, or at the nearest point along it that is not inside
+  an inflated obstacle. The router is A* on
   the grid lines through the obstacles' sides, the ports and the middle of wide gaps, with a cost of
   the length plus 40 px a bend plus 25 px a crossing of an arrow to another target. A segment an
   arrow to the same target already runs along costs 0.3 of its length and one used by an arrow to

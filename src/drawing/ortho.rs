@@ -82,6 +82,45 @@ pub struct Rect {
     pub b: f64,
 }
 
+/// A rectangle only some arrows may not enter: the title text of a boundary, which the arrows that
+/// end on that boundary may cross.
+#[derive(Debug, Clone, Copy)]
+pub struct Veil {
+    /// The rectangle.
+    pub rect: Rect,
+    /// The item it belongs to.
+    pub owner: usize,
+}
+
+/// Who a blocked stretch of a segment is blocked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Veiled {
+    #[default]
+    Open,
+    /// The title of this item: its own arrows may pass.
+    Of(usize),
+    /// Two titles at once: nobody may pass.
+    All,
+}
+
+impl Veiled {
+    const fn add(self, owner: usize) -> Self {
+        match self {
+            Self::Open => Self::Of(owner),
+            Self::Of(same) if same == owner => self,
+            _ => Self::All,
+        }
+    }
+
+    const fn stops(self, ends: (usize, usize)) -> bool {
+        match self {
+            Self::Open => false,
+            Self::Of(owner) => owner != ends.0 && owner != ends.1,
+            Self::All => true,
+        }
+    }
+}
+
 /// The grid and what has been routed on it.
 pub struct Grid {
     xs: Vec<f64>,
@@ -90,6 +129,14 @@ pub struct Grid {
     east_blocked: Vec<bool>,
     /// Whether the segment from a point to the next one south is blocked.
     south_blocked: Vec<bool>,
+    /// Like `east_blocked`, for the titles.
+    east_veiled: Vec<Veiled>,
+    /// Like `south_blocked`, for the titles.
+    south_veiled: Vec<Veiled>,
+    /// The ends of the arrow being routed: it may cross the titles of these.
+    ends: (usize, usize),
+    /// Whether the titles are not obstacles at all, for the last try of an arrow that has no route.
+    off: bool,
     /// The targets of the arrows routed along a segment, by its first point and direction.
     used: Vec<Vec<usize>>,
     /// The targets of the arrows that run straight through a point, by the point and whether the run
@@ -149,6 +196,7 @@ impl Grid {
     /// bottom).
     pub fn new(
         obstacles: &[Rect],
+        veils: &[Veil],
         extra_x: &[f64],
         extra_y: &[f64],
         bounds: (f64, f64, f64, f64),
@@ -157,7 +205,7 @@ impl Grid {
         let mut ys = vec![bounds.1, bounds.3];
         xs.extend_from_slice(extra_x);
         ys.extend_from_slice(extra_y);
-        for o in obstacles {
+        for o in obstacles.iter().chain(veils.iter().map(|veil| &veil.rect)) {
             xs.extend([o.l, o.r]);
             ys.extend([o.t, o.b]);
         }
@@ -169,6 +217,10 @@ impl Grid {
             ys,
             east_blocked: vec![false; count],
             south_blocked: vec![false; count],
+            east_veiled: vec![Veiled::Open; count],
+            south_veiled: vec![Veiled::Open; count],
+            ends: (usize::MAX, usize::MAX),
+            off: false,
             used: vec![Vec::new(); count * 2],
             through: vec![Vec::new(); count * 2],
             scratch: Scratch {
@@ -180,9 +232,22 @@ impl Grid {
             limit: usize::MAX,
         };
         for o in obstacles {
-            grid.block(o);
+            grid.block(o, None);
+        }
+        for veil in veils {
+            grid.block(&veil.rect, Some(veil.owner));
         }
         grid
+    }
+
+    /// Sets the ends of the arrow routed next: it may cross the titles of these two items.
+    pub const fn ends(&mut self, from: usize, to: usize) {
+        self.ends = (from, to);
+    }
+
+    /// Whether the titles are no obstacles at all, for the last try of an arrow with no route.
+    pub const fn titles_off(&mut self, off: bool) {
+        self.off = off;
     }
 
     /// Searches for a good route, not the best, for big drawings: the guess of what is left is
@@ -193,7 +258,7 @@ impl Grid {
         self.limit = HURRIED_LIMIT;
     }
 
-    fn block(&mut self, o: &Rect) {
+    fn block(&mut self, o: &Rect, owner: Option<usize>) {
         let nx = self.xs.len();
         let (Some(x0), Some(x1), Some(y0), Some(y1)) = (
             find(&self.xs, o.l),
@@ -205,15 +270,33 @@ impl Grid {
         };
         for j in y0 + 1..y1 {
             for i in x0..x1 {
-                if let Some(cell) = self.east_blocked.get_mut(j * nx + i) {
-                    *cell = true;
+                match owner {
+                    None => {
+                        if let Some(cell) = self.east_blocked.get_mut(j * nx + i) {
+                            *cell = true;
+                        }
+                    }
+                    Some(owner) => {
+                        if let Some(cell) = self.east_veiled.get_mut(j * nx + i) {
+                            *cell = cell.add(owner);
+                        }
+                    }
                 }
             }
         }
         for j in y0..y1 {
             for i in x0 + 1..x1 {
-                if let Some(cell) = self.south_blocked.get_mut(j * nx + i) {
-                    *cell = true;
+                match owner {
+                    None => {
+                        if let Some(cell) = self.south_blocked.get_mut(j * nx + i) {
+                            *cell = true;
+                        }
+                    }
+                    Some(owner) => {
+                        if let Some(cell) = self.south_veiled.get_mut(j * nx + i) {
+                            *cell = cell.add(owner);
+                        }
+                    }
                 }
             }
         }
@@ -235,12 +318,15 @@ impl Grid {
             Dir::East | Dir::South => j * nx + i,
             Dir::West | Dir::North => nj * nx + ni,
         };
-        let blocked = if dir.horizontal() {
-            self.east_blocked.get(first)
+        let (blocked, veiled) = if dir.horizontal() {
+            (self.east_blocked.get(first), self.east_veiled.get(first))
         } else {
-            self.south_blocked.get(first)
+            (self.south_blocked.get(first), self.south_veiled.get(first))
         };
         if blocked.copied().unwrap_or(true) {
+            return None;
+        }
+        if !self.off && veiled.is_some_and(|veiled| veiled.stops(self.ends)) {
             return None;
         }
         Some((ni, nj, (first, dir.horizontal())))

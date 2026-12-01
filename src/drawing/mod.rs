@@ -248,7 +248,7 @@ pub fn layout(contract: &Contract, options: &DrawOptions) -> Drawing {
         placed,
         intrinsic,
     } = arrange(contract, &options.collapsed, overlay);
-    let edges = route::route(&tree, &links, &placed);
+    let edges = route::route(&tree, &links, &placed, &intrinsic);
     let (containers, nodes) = boxes(&tree, &placed, &intrinsic, overlay);
     Drawing {
         width: placed.width,
