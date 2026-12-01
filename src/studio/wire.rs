@@ -5,6 +5,8 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,6 +52,22 @@ pub struct Incoming {
     /// The request.
     pub request: Request,
     answer: Sender<(Vec<u8>, Sender<()>)>,
+    /// Who has the request: [`WAITING`], [`TAKEN`] by the loop, or [`ABANDONED`] by its connection.
+    claim: Arc<AtomicU8>,
+}
+
+/// The request is queued and nobody has decided about it yet.
+const WAITING: u8 = 0;
+/// The loop that answers has taken the request: it will be served, so its connection waits.
+const TAKEN: u8 = 1;
+/// The connection gave up and answered `503`: the request must never be served.
+const ABANDONED: u8 = 2;
+
+/// Moves `claim` from [`WAITING`] to `to`; false when the other side decided first.
+fn decide(claim: &AtomicU8, to: u8) -> bool {
+    claim
+        .compare_exchange(WAITING, to, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
 }
 
 impl Incoming {
@@ -113,11 +131,21 @@ impl Server {
     ///
     /// # Errors
     /// The listener thread is gone.
+    ///
+    /// A request whose connection already answered `503 busy` is dropped unserved, so a client is
+    /// never told an edit failed while it lands.
     pub fn recv_timeout(&self, wait: Duration) -> io::Result<Option<Incoming>> {
-        match self.requests.recv_timeout(wait) {
-            Ok(incoming) => Ok(Some(incoming)),
-            Err(RecvTimeoutError::Timeout) => Ok(None),
-            Err(RecvTimeoutError::Disconnected) => Err(io::Error::other("the listener stopped")),
+        let deadline = Instant::now() + wait;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.requests.recv_timeout(left) {
+                Ok(incoming) if decide(&incoming.claim, TAKEN) => return Ok(Some(incoming)),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::other("the listener stopped"));
+                }
+            }
         }
     }
 }
@@ -139,12 +167,24 @@ fn serve_connection(
     let (answer, written) = match read_request(&mut reader, max_body, max_drain, PATIENCE) {
         Ok(Some(request)) => {
             let (answer, reply) = mpsc::channel();
-            if requests.send(Incoming { request, answer }).is_err() {
+            let claim = Arc::new(AtomicU8::new(WAITING));
+            let incoming = Incoming {
+                request,
+                answer,
+                claim: Arc::clone(&claim),
+            };
+            if requests.send(incoming).is_err() {
                 return;
             }
             match reply.recv_timeout(PATIENCE) {
                 Ok((bytes, written)) => (bytes, Some(written)),
-                Err(_) => (busy(), None),
+                Err(RecvTimeoutError::Timeout) if decide(&claim, ABANDONED) => (busy(), None),
+                // why: the loop took the request, so it will be served: its answer is the truth.
+                Err(RecvTimeoutError::Timeout) => match reply.recv() {
+                    Ok((bytes, written)) => (bytes, Some(written)),
+                    Err(_) => (busy(), None),
+                },
+                Err(RecvTimeoutError::Disconnected) => (busy(), None),
             }
         }
         Ok(None) => return,
@@ -333,6 +373,46 @@ const fn reason(status: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn queued(target: &str, claim: u8) -> (Incoming, Arc<AtomicU8>) {
+        let (answer, _reply) = mpsc::channel();
+        let claim = Arc::new(AtomicU8::new(claim));
+        let request = Request {
+            method: "POST".to_owned(),
+            target: target.to_owned(),
+            headers: Vec::new(),
+            body: Body::Read(Vec::new()),
+        };
+        let incoming = Incoming {
+            request,
+            answer,
+            claim: Arc::clone(&claim),
+        };
+        (incoming, claim)
+    }
+
+    #[test]
+    fn a_request_its_connection_answered_busy_is_never_served() {
+        let (sender, requests) = mpsc::channel();
+        let server = Server { requests, port: 0 };
+        let (abandoned, _) = queued("/api/edit?late", ABANDONED);
+        let (waiting, claim) = queued("/api/edit?next", WAITING);
+        sender.send(abandoned).unwrap();
+        sender.send(waiting).unwrap();
+        let taken = server
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap()
+            .unwrap();
+        assert_eq!(taken.request.target, "/api/edit?next");
+        // why: the connection of a taken request cannot give up any more, so it waits for the answer.
+        assert!(!decide(&claim, ABANDONED));
+        assert!(
+            server
+                .recv_timeout(Duration::from_millis(50))
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn a_client_that_sends_a_byte_at_a_time_is_cut_off_at_the_time_limit_not_per_read() {

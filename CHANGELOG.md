@@ -48,6 +48,7 @@
 - `init --style X --format json` is a usage error: `--format` needs `--suggest`.
 - The editor refuses a label of only whitespace like an empty one.
 - Studio page: Retry on "Studio stopped" against a restarted server says so, with no page error; Esc cancels a drag (node, arrow, boundary, box selection); quick zoom steps add up; a rectangle with no node inside no longer writes an empty boundary and breaks the inspector; a refused description save keeps the field live; the menu's Delete acts on what the menu was opened on; a name cut with an ellipsis no longer ends in half an emoji; a new node named `End` or `Class` gets a safe id.
+- Studio: a request answered `503 busy` is never served afterwards, so an edit reported as failed can no longer land later.
 
 ## 0.7.0 - 2026-11-30
 

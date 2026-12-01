@@ -3858,7 +3858,9 @@ It writes files, so a request must prove it is wanted.
   is written as it is, so a CRLF file stays CRLF (the ops keep line ends, see "Contract editing").
   The studio never writes anything else, and never in the directory of a file it does not own. A
   contract that is a symlink stays one: the file it names is replaced.
-- Requests are handled one at a time; a background thread only recomputes the stamp below.
+- Requests are handled one at a time; a background thread only recomputes the stamp below. A request
+  not taken up within 30 s is answered `503 busy` and is then never served, so an edit the client was
+  told failed cannot land later; one already taken up is waited for and answered.
 
 ### Files
 
