@@ -103,7 +103,13 @@ fn relative_miss(base: &Path, name: &[&str], has_module: bool, env: &Env<'_>) ->
     if env.python.is_directory(&join(base, name)) || (has_module && env.python.is_directory(base)) {
         Resolution::Ignored
     } else {
-        Resolution::Unresolved
+        Resolution::UnresolvedAt {
+            target: if has_module {
+                base.to_path_buf()
+            } else {
+                join(base, name)
+            },
+        }
     }
 }
 

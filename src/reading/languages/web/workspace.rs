@@ -76,9 +76,16 @@ pub enum Entry {
         candidates: Vec<Candidate>,
         /// The package, for a message: `workspace package `@x/a` (`packages/a`)`.
         what: String,
+        /// The repository-relative directory of the package.
+        dir: PathBuf,
     },
     /// The package is declared as a member or a link, and there is nothing to probe.
-    Missing(String),
+    Missing {
+        /// What is wrong, for a message.
+        message: String,
+        /// The directory the link names, when it names one.
+        dir: Option<PathBuf>,
+    },
 }
 
 impl Workspaces {
@@ -92,6 +99,7 @@ impl Workspaces {
         let paths = |member: &Member| Entry::Paths {
             candidates: candidates_of(member, rest),
             what: format!("workspace package `{name}` (`{}`)", member.dir.display()),
+            dir: member.dir.clone(),
         };
         let linked = importer
             .parent()
@@ -100,18 +108,24 @@ impl Workspaces {
             .find_map(|dir| self.links.get(dir)?.get(name));
         match linked {
             Some(Link::Dir(_, Some(member))) => Some(paths(member)),
-            Some(Link::Dir(dir, None)) => Some(Entry::Missing(format!(
-                "`{name}` is a dependency linked to `{}`, which holds no package.json with source files in the repository",
-                dir.display()
-            ))),
+            Some(Link::Dir(dir, None)) => Some(Entry::Missing {
+                message: format!(
+                    "`{name}` is a dependency linked to `{}`, which holds no package.json with source files in the repository",
+                    dir.display()
+                ),
+                dir: Some(dir.clone()),
+            }),
             Some(Link::Named {
                 name: target,
                 workspace,
             }) => match self.members.get(target) {
                 Some(member) => Some(paths(member)),
-                None if *workspace => Some(Entry::Missing(format!(
-                    "`{name}` is a `workspace:` dependency on `{target}`, which is no workspace member of the repository"
-                ))),
+                None if *workspace => Some(Entry::Missing {
+                    message: format!(
+                        "`{name}` is a `workspace:` dependency on `{target}`, which is no workspace member of the repository"
+                    ),
+                    dir: None,
+                }),
                 None => None,
             },
             None => self.members.get(name).map(paths),

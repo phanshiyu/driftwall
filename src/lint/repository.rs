@@ -145,10 +145,13 @@ impl Repository {
         imports.retain(|path, _| files.contains_key(path));
         let owner_of = |path: &Path| owners.owner(path, &ownership.tag_dirs);
 
-        // why: an alias to a build output has no file, so the edges are computed against an ownership
+        // why: git-ignored files are never walked, so an import of one is judged by the ignore files, not the disk.
+        let mut git = self.survey.git_ignores();
+        observe::ignored_targets(&mut imports, |path, is_dir| git.ignores(path, is_dir));
+        // why: a build output has no file, so the edges are computed against an ownership
         // why: that also owns those target paths; the ownership reported stays the scanned one.
         let edge_ownership =
-            observe::alias_to_build_outputs(&contract, &ownership, &mut imports, owner_of);
+            observe::build_output_edges(&contract, &ownership, &mut imports, owner_of);
         let mut report = reconcile(&contract, &edge_ownership, &imports, &options.contract);
         let observed = super::observed_edges(&contract, &edge_ownership, &imports);
         // why: budgets read line counts, which the pure core cannot, so their findings join its report here.

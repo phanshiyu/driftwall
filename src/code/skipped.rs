@@ -40,6 +40,10 @@ pub enum SkipReason {
     /// is a build output the package's tsconfig does not map to sources, or the link leads to no
     /// package of the repository.
     WorkspaceEntryMissing,
+    /// A relative import whose target path the repository's `.gitignore` files ignore, typically
+    /// generated code or another build output: ignored files are never read, so it finds no file
+    /// whether or not the build ran.
+    IgnoredTarget,
     /// A source file whose syntax tree has an error or a missing node, such as a conflict marker or
     /// an unterminated string: the imports after the error may be missing. One per file, at the
     /// first error. Recorded by import extraction.
@@ -57,18 +61,21 @@ pub struct Skipped {
     pub reason: SkipReason,
     /// A sentence of explanation, set for [`SkipReason::UnreachableModule`] (the repository path
     /// the top-level name matches) and [`SkipReason::UnresolvedRootPath`] (the Vite root that was
-    /// searched), [`SkipReason::AliasTargetMissing`] (the alias and its target) and
+    /// searched), [`SkipReason::AliasTargetMissing`] (the alias and its target),
+    /// [`SkipReason::IgnoredTarget`] (the path and that git ignores it) and
     /// [`SkipReason::UndeclaredOwner`] (the asset or excluded file and its owner). Not serialized when
     /// absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The repository path that was looked for and not found, set for
-    /// [`SkipReason::AliasTargetMissing`] (the alias target), so that a report that knows the
-    /// owners can name the node whose directory holds it. Not serialized.
+    /// [`SkipReason::AliasTargetMissing`] (the alias target), [`SkipReason::WorkspaceEntryMissing`]
+    /// (the package directory, when the reference names one) and, once `lint` has made it,
+    /// [`SkipReason::IgnoredTarget`] (the ignored path), so that a report that knows the owners can
+    /// name the node whose directory holds it. Not serialized.
     #[serde(skip)]
     pub target: Option<PathBuf>,
-    /// Whether the reference is written in test code. Only read for
-    /// [`SkipReason::AliasTargetMissing`], to flag the edge it makes. Not serialized.
+    /// Whether the reference is written in test code. Only read for the reasons that set `target`,
+    /// to flag the edge they make. Not serialized.
     #[serde(skip)]
     pub test_only: bool,
 }

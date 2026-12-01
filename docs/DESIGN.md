@@ -942,6 +942,10 @@ words are plain comments.
   matches `serde`, `serde_json` and `serde_derive`, `node:*` every Node builtin. The `*` is only
   valid last. The same holds for crates and Python, Swift and Go modules: the prefix is applied to the
   name as recorded, and `-` and `_` are not folded, so `serde-*` matches no Rust crate (use `serde_*`).
+- A name is a package, never an item or a sub-path of one. A name that holds `::` (`std::time`), a
+  `node:` builtin with a `/` (`node:fs/promises`) or a scoped npm package with a second `/`
+  (`@scope/pkg/sub`) could never match a package use, so it is a contract error at its line, saying
+  that a package name is expected. Other sub-paths are not recognised (a Go module path has `/`).
 - Several lines may name one node and one kind: their names add up. The same name twice for one
   node and kind, across lines too, is a contract error at the second line, naming the first. A name
   in both a `packages` and a `forbid-packages` line of one node is a contract error as well (the
@@ -961,7 +965,10 @@ words are plain comments.
 So a deny-list wins over an allow-list, and an allow-list restricts third party packages only:
 `stdlib` uses are not restricted by it. A stdlib name listed in `packages` is accepted and changes
 nothing (it only keeps itself from being stale while used). To restrict the standard library, deny
-the names. Files with no owner and files owned by an undeclared node produce no finding, as for
+the names. A rule matches a package (a crate, a module root), never an item or a sub-path of it:
+`std::time` or `std::collections::HashMap` cannot be listed. Banning items needs type resolution
+(re-exports, globs, the prelude), which a linter such as clippy's `disallowed-types` and
+`disallowed-methods` has and driftwall does not. Files with no owner and files owned by an undeclared node produce no finding, as for
 edges.
 
 **Tests.** A use written in test code (`test_only`, see "Import kind") is exempt from both kinds
@@ -1453,7 +1460,9 @@ declare at the `node: *` line of its `.arch` file.
 - Imports inside one node are ignored. Third party and standard library imports are not edges: they
   are recorded as package uses, see "Package uses".
 - A relative import that resolves to nothing is an `unresolved-import` warning, never silently
-  dropped, whatever extension the specifier has (`./missing.json` included). So is a Python absolute
+  dropped, whatever extension the specifier has (`./missing.json` included), unless git ignores its
+  target: then it is the skipped reference `ignored-target` and a dependency on the node that owns the
+  path (see "Import kind"). So is a Python absolute
   import into a first-party package that holds no such module, see "Python resolution".
 - Files with no owner never produce edge findings (no cascade from `unmapped-file`).
 - Resolution per language: TypeScript and JavaScript are described under "TypeScript and JavaScript
@@ -1611,6 +1620,10 @@ owns, or inside the importing file's own node, makes no edge. The import stays l
 references as `alias-target-missing`, so the blind spot stays visible: the edge exists, but the
 symbols and the file are not checked.
 
+A linked package with no entry file (see "Workspace packages") and a relative import into a
+git-ignored path (see "Import kind") make the same kind of edge, with `via: "package-to-build-output"`
+and `via: "ignored-path"`.
+
 The Vite aliases apply after `paths`, so a `tsconfig` alias that finds a file wins, and before the
 workspace packages, the package `imports` and the package check.
 
@@ -1674,6 +1687,17 @@ one at or above the importer that lists the key wins, the first table that lists
   member, is skipped as `workspace-entry-missing` for every import of the key, with a message saying
   where it leads. An `npm:` link to a package that is no member (`"r": "npm:react@18"`) is an
   ordinary package, declared under the key.
+
+A reference that is `workspace-entry-missing` and names a package directory (a `file:`, `link:` or
+`workspace:../dir` link, including one whose directory does not exist, and a workspace member whose
+entry is not in the repository) is also a dependency on the node that owns that directory, exactly
+as an alias to a build output is (see "Vite aliases"): the directory is judged like a file directly
+in it (the nearest `.arch` above it, or a `%% map` glob that covers it), the site is of kind
+`runtime`, test code only when the importer is, uses no symbol, and carries
+`via: "package-to-build-output"`. A directory no node owns, or one inside the importing file's own
+node, makes no edge. The reference stays skipped as `workspace-entry-missing`, with its target set,
+so the blind spot stays visible. A `workspace:` link naming no member and an `npm:` link have no
+directory: unchanged, no edge.
 
 #### Package `imports`
 
@@ -2475,12 +2499,34 @@ callers can decide what a type-only or test import is worth.
 
 `brief` and `neighbors` show the kinds. An edge whose sites are all `type-only`, `embed` or `asset`, or
 all `test_only`, is annotated after its import count, `a --> b (3 imports) (type-only)`, one
-annotation per such property (order `type-only`, `embed`, `asset`, `test-only`, `alias-to-build-output`). When a property
+annotation per such property (order `type-only`, `embed`, `asset`, `test-only`, `alias-to-build-output`, `package-to-build-output`,
+`ignored-path`). When a property
 holds for some sites only, the count is followed by one count per property that occurs, in the same
 order: `a --> b (12 imports, 3 type-only, 2 test-only)`. An edge whose sites are all plain runtime
 imports shows only `(N imports)`. One import is one site per distinct target: a line that imports two
 files counts twice, as `lint` makes one finding per target. In JSON every site carries `kind` and `test_only`.
-A site that is an alias to a build output (see "Vite aliases") also carries `via`.
+A site that is an alias to a build output (see "Vite aliases"), a linked package with no entry
+file (see "Workspace packages") or a relative import into a git-ignored path (below) also carries `via`,
+`alias-to-build-output`, `package-to-build-output` or `ignored-path`, and `brief` and `neighbors` count
+each as its own property.
+
+**Imports into a git-ignored path.** Codegen output (protobuf, GraphQL, Prisma) is written into a
+directory `.gitignore` lists, and ignored files are never walked, so a relative import of one finds no
+file whether or not the build ran. When the target path of such a relative import (TypeScript,
+JavaScript, Svelte and HTML scripts, Python relative imports) is ignored by the repository's
+`.gitignore` files, `lint` does not report `unresolved-import`: the reference is skipped as
+`ignored-target` (message: the import, the path, "which git ignores (a build output)"), and when a
+declared node other than the importer's owns the path (judged like any file, by the nearest `.arch`
+or a `%% map` glob) it is a dependency on that node: kind `runtime`, test code only when the importer
+is, no symbol, `via: "ignored-path"`. The target path is the import resolved against the importing
+file without probing, or with one of the extensions `ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `mts`,
+`cts`, `d.ts`, `svelte`, `py`, `pyi` added; it counts when it, as a file or a directory, or a
+directory above it, is ignored. Only the `.gitignore` files of the repository count, as in the walk
+(not the global git config, not `.git/info/exclude`), nearest first, with `!` negation, and nothing
+below an ignored directory is taken back. The verdict never asks the disk, so a built output and a
+missing one give the same result. `.driftwallignore` does not make a target `ignored-target`: a file
+it hides is the project's own source (see "Ownership"), and a typo that git does not ignore stays an
+`unresolved-import`. Go and shell are not covered.
 
 Duplicates merge on (location, target) only when their kind and `test_only` agree. Imports that
 reach the same file from the same location with different kinds (`import type { A } from './a';
@@ -2635,6 +2681,7 @@ a location, the specifier as written and a typed reason (kebab-case in serializa
 | `unresolved-root-path` | a root-absolute `src`, `href` or import specifier of an HTML file that finds no file below its Vite root (see "Svelte and HTML") |
 | `file-reference-missing` | a `new URL('<literal>', import.meta.url)` whose target is a directory, missing or outside the repository (see "File references") |
 | `workspace-entry-missing` | a bare specifier that names a workspace package, or a dependency linked to a directory or workspace package (`file:`, `link:`, `workspace:`), and finds no source file (see "Workspace packages") |
+| `ignored-target` | a relative import (TypeScript, JavaScript, Svelte and HTML scripts, Python) whose target path git ignores, recorded by `lint` instead of `unresolved-import` (see "Import kind") |
 | `unparsed` | a source file whose syntax tree has an error or a missing node, one per file, at the first error (see "Unparsed files") |
 
 A Vite virtual module is ignored, not skipped: a specifier that starts with `virtual:` or with the
@@ -2655,10 +2702,14 @@ count. Declared third party packages are never
 skipped: they are not repository imports and nothing is wrong (they are package uses). `skipped` is not a lint finding.
 For a skipped Python call the specifier is the text of its first argument.
 
+`Skipped::target` (not serialized) is the repository path looked for: the alias target, the package
+directory of a `workspace-entry-missing` that names one, and the ignored path of an `ignored-target`.
+`lint` reads it to make the dependency on the node that owns it.
+
 A skipped reference may carry a `message`, a sentence of explanation. `unreachable-module` has one:
 it names the repository path the top-level name matches. So has `unresolved-root-path`: it names
 the Vite root that was searched. So has `alias-target-missing`: it names the alias and its target, and
-the node whose directory holds the target when the report knows the owners. And `undeclared-owner`: it names the asset or excluded file and its owner. `message` is absent from the
+the node whose directory holds the target when the report knows the owners. So has `ignored-target`: it names the import and the ignored path, and says git ignores it, a build output. And `undeclared-owner`: it names the asset or excluded file and its owner. `message` is absent from the
 serialized form when there is none.
 
 ## Symbols and public surfaces
@@ -3202,7 +3253,8 @@ labels, order, cycles), with the `%% map` lines last.
   owned by another declared node is an edge. The same holds for an excluded file (see "Excluded
   files"), which imports resolve to too. An asset or excluded file no tag covers adds no edge,
   exactly as in `lint`. A Vite alias to a build output with no file (see "Vite aliases") whose target
-  lies in a directory another node owns is an edge too, as `lint` counts it.
+  lies in a directory another node owns is an edge too, as `lint` counts it. The link and
+  git-ignored cases are not counted by `init`.
   **Fresh-baseline invariant:** an asset, or an excluded file that some import
   resolves to, whose owner a tag gives it is owned by a declared node: when the owner is a name only
   such a file derives under a `node: *` tag (`app.css` beside `App.svelte`, `index.css`, a directory

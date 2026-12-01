@@ -75,6 +75,13 @@ pub enum ImportKind {
 pub enum Via {
     /// A Vite alias whose target is a build output no file exists for, inside a node's directory.
     AliasToBuildOutput,
+    /// A dependency linked to a package directory (`file:`, `link:`, `workspace:../dir`) or a
+    /// workspace member whose entry is a build output no file exists for, inside a node's
+    /// directory.
+    PackageToBuildOutput,
+    /// A relative import of a path that the repository's `.gitignore` files ignore, inside a
+    /// node's directory.
+    IgnoredPath,
 }
 
 /// One import statement resolved to a repository file.
@@ -145,6 +152,14 @@ pub struct UnresolvedImport {
     pub at: Location,
     /// The raw specifier as written.
     pub specifier: String,
+    /// The repository path the specifier names, without the extension probing: where a file would
+    /// have to be. Set for a relative import of TypeScript, JavaScript, Svelte, HTML and Python.
+    /// Not serialized.
+    #[serde(skip)]
+    pub target: Option<PathBuf>,
+    /// Whether the import is written in test code. Not serialized.
+    #[serde(skip)]
+    pub test_only: bool,
 }
 
 impl EdgeKind {

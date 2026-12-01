@@ -330,7 +330,9 @@ pub fn resolve_load(load: &Load, importer: &Path, files: &Files<'_>, env: &Env<'
     };
     match resolution {
         Resolution::Resolved { target, .. } if load.asset => Resolution::Asset { target },
-        Resolution::Unresolved if load.asset && in_public(path, importer, files, env) => {
+        Resolution::Unresolved | Resolution::UnresolvedAt { .. }
+            if load.asset && in_public(path, importer, files, env) =>
+        {
             Resolution::Ignored
         }
         other => other,

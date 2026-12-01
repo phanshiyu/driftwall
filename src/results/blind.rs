@@ -395,6 +395,8 @@ mod tests {
         let unresolved = [UnresolvedImport {
             at: at("a/m.ts", 5),
             specifier: "./gone".to_owned(),
+            target: None,
+            test_only: false,
         }];
         BlindSpots::build(
             &ownership,

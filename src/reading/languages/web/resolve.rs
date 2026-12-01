@@ -203,9 +203,13 @@ pub fn resolve(specifier: &str, importer: &Path, files: &Files<'_>) -> Resolutio
     if !is_relative(specifier) {
         return Resolution::Ignored;
     }
-    join_normalised(importer.parent(), specifier)
-        .and_then(|base| locate(&base, specifier.ends_with('/'), files))
-        .map_or(Resolution::Unresolved, Found::resolution)
+    let Some(base) = join_normalised(importer.parent(), specifier) else {
+        return Resolution::Unresolved;
+    };
+    locate(&base, specifier.ends_with('/'), files).map_or_else(
+        || Resolution::UnresolvedAt { target: base },
+        Found::resolution,
+    )
 }
 
 /// Looks `base` up like [`resolve`] does after joining: the file itself, then the probes. `None`
@@ -250,19 +254,30 @@ fn locate(base: &Path, directory_only: bool, files: &Files<'_>) -> Option<Found>
 /// never silently lost.
 fn workspace_entry(specifier: &str, entry: workspace::Entry, files: &Files<'_>) -> Resolution {
     match entry {
-        workspace::Entry::Paths { candidates, what } => first_found(&candidates, files)
-            .map_or_else(
-                || Resolution::SkippedWith {
-                    reason: SkipReason::WorkspaceEntryMissing,
-                    message: format!(
-                        "{what} has no source file for `{specifier}`: its entry is not in the repository (a build output?); `outDir` and `rootDir` in its tsconfig.json map the output to the sources"
-                    ),
-                },
-                Found::resolution,
-            ),
-        workspace::Entry::Missing(message) => Resolution::SkippedWith {
-            reason: SkipReason::WorkspaceEntryMissing,
-            message,
+        workspace::Entry::Paths {
+            candidates,
+            what,
+            dir,
+        } => first_found(&candidates, files).map_or_else(
+            || Resolution::SkippedAt {
+                reason: SkipReason::WorkspaceEntryMissing,
+                message: format!(
+                    "{what} has no source file for `{specifier}`: its entry is not in the repository (a build output?); `outDir` and `rootDir` in its tsconfig.json map the output to the sources"
+                ),
+                target: dir,
+            },
+            Found::resolution,
+        ),
+        workspace::Entry::Missing { message, dir } => match dir {
+            Some(target) => Resolution::SkippedAt {
+                reason: SkipReason::WorkspaceEntryMissing,
+                message,
+                target,
+            },
+            None => Resolution::SkippedWith {
+                reason: SkipReason::WorkspaceEntryMissing,
+                message,
+            },
         },
     }
 }

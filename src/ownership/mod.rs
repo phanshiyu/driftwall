@@ -6,6 +6,7 @@ mod census;
 mod error;
 mod exclude;
 mod folded;
+mod gitignore;
 mod language;
 mod locate;
 mod lookup;
@@ -488,6 +489,12 @@ impl Survey {
     #[must_use]
     pub fn sources(&self) -> &[PathBuf] {
         &self.found.sources
+    }
+
+    /// The `.gitignore` files of the repository, asked about paths the walk never reached.
+    #[must_use]
+    pub fn git_ignores(&self) -> gitignore::GitIgnores {
+        gitignore::GitIgnores::new(&self.root)
     }
 }
 

@@ -4,6 +4,14 @@
 
 - `driftwall init --suggest` measures the code against four built-in architectures (`layered`, `hexagonal`, `clean`, `feature-slices`) and ranks them by the lint findings and unplaced files each would leave; `driftwall init --style <id>` writes one as the contract, with only its own arrows, so the gap is the lint backlog. `lint::Repository` reads a repository once for any number of contracts.
 
+### Added
+
+- A dependency on a package with no entry file (`file:`, `link:`, `workspace:../dir`, or a workspace member whose `main` is a build output that is not in the repository) is a dependency on the node that owns the package directory, as a Vite alias to a build output is: `bridge --> wasm` is realised, not `stale-edge`, and an undeclared user of it is `undeclared-edge`. The site carries `via: "package-to-build-output"`. A relative import (TypeScript, JavaScript, Svelte, HTML, Python) of a path that `.gitignore` ignores, such as generated code, is the skipped reference `ignored-target` instead of `unresolved-import`, and a dependency on the node that owns the path (`via: "ignored-path"`); `lint --strict` no longer fails on it whether or not the build ran. `brief` and `neighbors` count each `via` as its own property.
+
+### Changed
+
+- A name with `::`, a `node:` builtin with a subpath or a scoped npm package with a subpath in a `%% packages` or `%% forbid-packages` line is a contract error (it never matched anything); DESIGN says a rule matches a package, never an item of it.
+
 ### Fixed
 
 - `diff` does not report a `%% packages` or `%% forbid-packages` line whose names only changed order. Rust: a `pub mod` of a glob source counts as a name it defines. Python: `setup.cfg` `package_dir = other=x, =lib` on one line is read; `__all__` extended by a non-literal makes the names of a glob source unknown, as DESIGN says. DESIGN.md now states where a lone string is a list and that a crate-root module wins over a same-named dependency in 2015.

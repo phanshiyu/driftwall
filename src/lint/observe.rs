@@ -39,15 +39,78 @@ pub(super) fn crossings<'a>(
         .collect()
 }
 
-/// Makes every Vite alias whose target is a build output inside a node's directory a dependency on
-/// that node (see "Vite aliases" in `docs/DESIGN.md`).
+/// The file extensions a relative import may leave out, tried when asking whether git ignores the
+/// file a path would name.
+const PROBED_EXTENSIONS: [&str; 12] = [
+    "ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts", "d.ts", "svelte", "py", "pyi",
+];
+
+/// The name of a file judged in place of a package directory, to find the node that owns the
+/// directory: the directory is judged like a file directly in it.
+const PACKAGE_PROBE: &str = "package.json";
+
+/// Moves every relative import whose target git ignores from the unresolved imports to the skipped
+/// references, as [`SkipReason::IgnoredTarget`] (see "Import kind" and "Skipped references" in
+/// `docs/DESIGN.md`).
 ///
-/// For each [`SkipReason::AliasTargetMissing`] reference whose target `owner` places in a node the
-/// contract declares, a [`ResolvedImport`] with [`Via::AliasToBuildOutput`] is added to the file's
-/// imports. The reference stays in `skipped`. Returns `ownership` with those target paths owned by
-/// their node, which is what [`crossings`] needs to see the import; the scanned ownership is left
-/// alone.
-pub(super) fn alias_to_build_outputs(
+/// `ignored` says whether git ignores a repository-relative path, taken as a directory when its
+/// second argument is true. A target counts when it, or the file it would name once a probed
+/// extension is added, is ignored. Whether the ignored file exists on disk is never asked, so a
+/// built output and a missing one give the same result. The reference keeps the target and
+/// whether it is written in test code, which [`build_output_edges`] reads.
+pub(super) fn ignored_targets(
+    imports: &mut BTreeMap<PathBuf, FileImports>,
+    mut ignored: impl FnMut(&Path, bool) -> bool,
+) {
+    let mut hidden_by_git = |target: &Path| {
+        ignored(target, false)
+            || ignored(target, true)
+            || PROBED_EXTENSIONS.iter().any(|extension| {
+                let mut name = target.as_os_str().to_owned();
+                name.push(".");
+                name.push(extension);
+                ignored(Path::new(&name), false)
+            })
+    };
+    for found in imports.values_mut() {
+        let (hidden, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut found.unresolved)
+            .into_iter()
+            .partition(|import| import.target.as_deref().is_some_and(&mut hidden_by_git));
+        found.unresolved = kept;
+        if hidden.is_empty() {
+            continue;
+        }
+        found.skipped.extend(hidden.into_iter().filter_map(|import| {
+            let path = import.target?;
+            Some(Skipped {
+                message: Some(format!(
+                    "import `{}` names `{}`, which git ignores (a build output), so no file of the repository answers it",
+                    import.specifier,
+                    path.display()
+                )),
+                at: import.at,
+                specifier: import.specifier,
+                reason: SkipReason::IgnoredTarget,
+                target: Some(path),
+                test_only: import.test_only,
+            })
+        }));
+        found.skipped.sort();
+        found.skipped.dedup();
+    }
+}
+
+/// Makes every reference to a build output inside a node's directory a dependency on that node
+/// (see "Vite aliases" and "Workspace packages" in `docs/DESIGN.md`).
+///
+/// For each reference whose [`Skipped::target`] `owner` places in a node the contract declares, a
+/// [`ResolvedImport`] is added to the file's imports, with the [`Via`] that says how it came to be:
+/// [`SkipReason::AliasTargetMissing`] is [`Via::AliasToBuildOutput`], [`SkipReason::WorkspaceEntryMissing`]
+/// (a package directory) is [`Via::PackageToBuildOutput`] and [`SkipReason::IgnoredTarget`] is
+/// [`Via::IgnoredPath`]. A package directory is judged like a file directly in it. The reference
+/// stays in `skipped`. Returns `ownership` with those target paths owned by their node, which is
+/// what [`crossings`] needs to see the import; the scanned ownership is left alone.
+pub(super) fn build_output_edges(
     contract: &Contract,
     ownership: &Ownership,
     imports: &mut BTreeMap<PathBuf, FileImports>,
@@ -58,18 +121,26 @@ pub(super) fn alias_to_build_outputs(
         let added: Vec<ResolvedImport> = found
             .skipped
             .iter()
-            .filter(|reference| reference.reason == SkipReason::AliasTargetMissing)
             .filter_map(|reference| {
-                let target = reference.target.as_ref()?;
-                let node = owner(target).filter(|node| contract.nodes.contains_key(node))?;
+                let (via, target) = match (reference.reason, reference.target.as_ref()?) {
+                    (SkipReason::AliasTargetMissing, target) => {
+                        (Via::AliasToBuildOutput, target.clone())
+                    }
+                    (SkipReason::WorkspaceEntryMissing, dir) => {
+                        (Via::PackageToBuildOutput, dir.join(PACKAGE_PROBE))
+                    }
+                    (SkipReason::IgnoredTarget, target) => (Via::IgnoredPath, target.clone()),
+                    _ => return None,
+                };
+                let node = owner(&target).filter(|node| contract.nodes.contains_key(node))?;
                 reach.owners.insert(target.clone(), node);
                 Some(ResolvedImport {
                     at: reference.at.clone(),
-                    target: target.clone(),
+                    target,
                     symbols: BTreeSet::new(),
                     kind: ImportKind::Runtime,
                     test_only: reference.test_only,
-                    via: Some(Via::AliasToBuildOutput),
+                    via: Some(via),
                 })
             })
             .collect();

@@ -859,6 +859,8 @@ mod tests {
             .push(UnresolvedImport {
                 at: at("a/x.ts", 4),
                 specifier: "./gone".to_owned(),
+                target: None,
+                test_only: false,
             });
         let found = lint(
             &contract(&["a"], &[]),

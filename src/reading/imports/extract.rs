@@ -266,11 +266,9 @@ impl Found {
                 let merge = (at.clone(), target, flags.kind, flags.test_only);
                 self.resolved.entry(merge).or_default().extend(symbols);
             }
-            Resolution::Unresolved => {
-                self.unresolved.insert(UnresolvedImport {
-                    at: at.clone(),
-                    specifier: specifier.to_owned(),
-                });
+            Resolution::Unresolved => self.unresolve(at, specifier, None, flags),
+            Resolution::UnresolvedAt { target } => {
+                self.unresolve(at, specifier, Some(target), flags);
             }
             Resolution::Embedded { target } => {
                 let merge = (at.clone(), target, ImportKind::Embed, flags.test_only);
@@ -284,6 +282,11 @@ impl Found {
             Resolution::SkippedWith { reason, message } => {
                 self.skip(at, specifier, reason, Some(message), None, flags);
             }
+            Resolution::SkippedAt {
+                reason,
+                message,
+                target,
+            } => self.skip(at, specifier, reason, Some(message), Some(target), flags),
             Resolution::AliasTargetMissing { alias, target } => {
                 let message = format!(
                     "alias `{alias}` points to `{}`, which has no file in the repository",
@@ -312,6 +315,15 @@ impl Found {
             }
             Resolution::Ignored => {}
         }
+    }
+
+    fn unresolve(&mut self, at: &Location, specifier: &str, target: Option<PathBuf>, flags: Flags) {
+        self.unresolved.insert(UnresolvedImport {
+            at: at.clone(),
+            specifier: specifier.to_owned(),
+            target,
+            test_only: flags.test_only,
+        });
     }
 
     fn package(&mut self, at: &Location, name: String, kind: PackageKind, flags: Flags) {

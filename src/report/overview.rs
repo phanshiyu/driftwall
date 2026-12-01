@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::code::{ImportKind, SkipReason, Symbol};
+use crate::code::{ImportKind, SkipReason, Symbol, Via};
 use crate::contract::EdgeKind;
 use crate::results::{
     BlindRef, BlindSpots, BlindSummary, BlindTally, BoundaryEdgeSummary, EdgeStatus, EdgeSummary,
@@ -491,14 +491,22 @@ fn edge_line(edge: &EdgeSummary) -> String {
 }
 
 /// How many sites of `edge` hold each property worth showing, in display order.
-fn properties(edge: &EdgeSummary) -> [(&'static str, usize); 5] {
+fn properties(edge: &EdgeSummary) -> [(&'static str, usize); 7] {
     let count = |holds: fn(&Site) -> bool| edge.sites.iter().filter(|site| holds(site)).count();
     [
         ("type-only", count(|s| s.kind == ImportKind::TypeOnly)),
         ("embed", count(|s| s.kind == ImportKind::Embed)),
         ("asset", count(|s| s.kind == ImportKind::Asset)),
         ("test-only", count(|s| s.test_only)),
-        ("alias-to-build-output", count(|s| s.via.is_some())),
+        (
+            "alias-to-build-output",
+            count(|s| s.via == Some(Via::AliasToBuildOutput)),
+        ),
+        (
+            "package-to-build-output",
+            count(|s| s.via == Some(Via::PackageToBuildOutput)),
+        ),
+        ("ignored-path", count(|s| s.via == Some(Via::IgnoredPath))),
     ]
 }
 

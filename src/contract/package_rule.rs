@@ -34,8 +34,9 @@ impl PackagePattern {
     /// Validates and wraps `raw`, which is trimmed first.
     ///
     /// # Errors
-    /// A sentence saying what is wrong: the name is empty, holds whitespace or a comma, or has a
-    /// `*` anywhere but last.
+    /// A sentence saying what is wrong: the name is empty, holds whitespace or a comma, has a `*`
+    /// anywhere but last, or names an item or a sub-path of a package, which no package use is
+    /// named after (`std::time`, `node:fs/promises`, `@scope/pkg/sub`).
     pub fn parse(raw: &str) -> Result<Self, &'static str> {
         let name = raw.trim();
         if name.is_empty() {
@@ -46,6 +47,11 @@ impl PackagePattern {
         }
         if name.trim_end_matches('*').contains('*') || name.ends_with("**") {
             return Err("`*` is only valid as the last character of a name");
+        }
+        if names_a_part(name) {
+            return Err(
+                "a package name is expected, not an item or sub-path of a package (`::`, `node:<module>/..`, `@scope/<name>/..`)",
+            );
         }
         Ok(Self(name.to_owned()))
     }
@@ -112,6 +118,16 @@ impl PartialEq for PackageRule {
 
 impl Eq for PackageRule {}
 
+/// Whether `name` is written below a package: a Rust item path, a Node builtin with a subpath or an
+/// npm package with a subpath. A package use is never named so, so such a rule could not match.
+fn names_a_part(name: &str) -> bool {
+    name.contains("::")
+        || name
+            .strip_prefix("node:")
+            .is_some_and(|module| module.contains('/'))
+        || (name.starts_with('@') && name.matches('/').count() > 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +160,29 @@ mod tests {
         assert_eq!(pattern("  lit ").as_str(), "lit");
         for bad in ["", "  ", "a b", "a,b", "a*b", "*a", "a**", "**"] {
             assert!(PackagePattern::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_item_or_a_sub_path_is_refused_but_a_package_is_not() {
+        for bad in [
+            "std::time",
+            "std::collections::HashMap",
+            "std::*",
+            "node:fs/promises",
+            "@scope/pkg/sub",
+        ] {
+            assert!(PackagePattern::parse(bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            "std",
+            "node:fs",
+            "node:*",
+            "@scope/pkg",
+            "@scope/*",
+            "github.com/a/b/c",
+        ] {
+            assert!(PackagePattern::parse(good).is_ok(), "{good:?}");
         }
     }
 }

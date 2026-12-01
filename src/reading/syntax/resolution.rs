@@ -44,6 +44,14 @@ pub enum Resolution {
     },
     /// The specifier points inside the repository but matches no file.
     Unresolved,
+    /// A relative specifier of a language whose imports are paths that matches no file: unresolved
+    /// as [`Resolution::Unresolved`], and it also says the repository path it names (the path
+    /// before any probing of extensions or index files), so `lint` can tell a typo from the output
+    /// of a build that git ignores.
+    UnresolvedAt {
+        /// The repository-relative path the specifier names.
+        target: PathBuf,
+    },
     /// The specifier embeds this repository file as data or source, and uses no item of it.
     Embedded {
         /// The repository-relative file.
@@ -92,6 +100,17 @@ pub enum Resolution {
         reason: SkipReason,
         /// The explanation, naming what the reference was compared with.
         message: String,
+    },
+    /// Like [`Resolution::SkippedWith`] for a reference that names a directory of the repository
+    /// (a package directory), set as the skipped reference's target so that `lint` can make the
+    /// dependency on the node that owns it.
+    SkippedAt {
+        /// Why it was skipped.
+        reason: SkipReason,
+        /// The explanation, naming what the reference was compared with.
+        message: String,
+        /// The repository-relative directory.
+        target: PathBuf,
     },
 }
 
