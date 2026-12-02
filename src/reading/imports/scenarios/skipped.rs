@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use super::fixtures::repo;
 use super::*;
 use crate::code::ImportKind::{Embed, Runtime};
-use crate::code::SkipReason::{DynamicSpecifier, EmbedNonSource, UndeclaredPackage};
+use crate::code::SkipReason::{
+    AliasTargetMissing, DynamicSpecifier, EmbedNonSource, UndeclaredPackage,
+};
 use crate::code::{ImportKind, Language, SkipReason};
 
 fn known(paths: &[&str]) -> BTreeSet<PathBuf> {
@@ -195,7 +197,7 @@ fn require_and_dynamic_import_of_a_package_follow_the_same_rule() {
 }
 
 #[test]
-fn an_aliased_specifier_is_never_skipped_even_when_nothing_backs_it() {
+fn an_aliased_specifier_is_never_undeclared_even_when_nothing_backs_it() {
     let known = known(&["src/foo.ts"]);
     let crates = BTreeMap::new();
     let aliases = BTreeMap::from([(
@@ -241,7 +243,13 @@ fn an_aliased_specifier_is_never_skipped_even_when_nothing_backs_it() {
     )
     .expect("extract succeeds");
     assert_eq!(targets_of(&got), ["src/foo.ts"]);
-    assert_eq!(skips(&got), [(3, "other", UndeclaredPackage)]);
+    assert_eq!(
+        skips(&got),
+        [
+            (2, "@/missing", AliasTargetMissing),
+            (3, "other", UndeclaredPackage)
+        ]
+    );
 }
 
 fn targets_of(imports: &FileImports) -> Vec<String> {

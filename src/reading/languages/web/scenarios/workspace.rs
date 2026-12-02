@@ -535,7 +535,7 @@ fn package_imports_resolve_through_the_nearest_package_json_that_has_them() {
     );
     assert_eq!(
         r.skipped("app/src/main.ts"),
-        pairs(&[(5, "#far"), (6, "#nope")])
+        pairs(&[(3, "#gone"), (5, "#far"), (6, "#nope")])
     );
     assert_eq!(r.unresolved("app/src/main.ts"), pairs(&[]));
 }

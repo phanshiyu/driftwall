@@ -287,9 +287,10 @@ fn workspace_entry(specifier: &str, entry: workspace::Entry, files: &Files<'_>) 
 /// Through the alias configuration that governs `importer`, each candidate path is probed like a
 /// relative import: exact, appended extensions, the JavaScript to TypeScript mapping and directory
 /// index files. The first that names a known file wins. Then a workspace package of that name, or
-/// for a `#` specifier the `imports` of the nearest `package.json`, gets its turn: it resolves, or
-/// ignores the specifier when it finds no file. A specifier that a `paths` pattern matches is an
-/// alias and is ignored when no file backs it. A virtual module is ignored. Anything else is a package
+/// for a `#` specifier the `imports` of the nearest `package.json`, gets its turn: it resolves. A
+/// specifier that a `paths` pattern or an `imports` key matches and that finds no file is an alias:
+/// skipped as [`SkipReason::AliasTargetMissing`] when nothing lies at or below its target, else
+/// ignored. A virtual module is ignored. Anything else is a package
 /// use: stdlib for a Node builtin, third party otherwise, which is also skipped as undeclared when no
 /// `package.json` at or above the importer declares it.
 fn resolve_bare(specifier: &str, importer: &Path, files: &Files<'_>, env: &Env<'_>) -> Resolution {
@@ -301,15 +302,30 @@ fn resolve_bare(specifier: &str, importer: &Path, files: &Files<'_>, env: &Env<'
     if let Some(resolution) = vite_alias(specifier, importer, files, env) {
         return resolution;
     }
+    let mut miss = config
+        .filter(|config| config.matches(specifier))
+        .map(|config| {
+            let target = config.first_target(specifier);
+            alias_miss(" (tsconfig `paths`)", specifier, target, files)
+        });
     if specifier.starts_with('#') {
         if let Some(candidates) = env.workspaces.imports_candidates(specifier, importer) {
-            return first_found(&candidates, files).map_or(Resolution::Ignored, Found::resolution);
+            if let Some(found) = first_found(&candidates, files) {
+                return found.resolution();
+            }
+            let target = candidates.first().map(|candidate| candidate.path.clone());
+            let imports = alias_miss(" (package `imports`)", specifier, target, files);
+            // why: a `paths` miss comes first in resolution order, but a silent one never hides a skip.
+            miss = match miss {
+                Some(held) if held != Resolution::Ignored => Some(held),
+                _ => Some(imports),
+            };
         }
     } else if let Some(entry) = env.workspaces.entry(specifier, importer) {
         return workspace_entry(specifier, entry, files);
     }
-    if config.is_some_and(|config| config.matches(specifier)) {
-        return Resolution::Ignored;
+    if let Some(miss) = miss {
+        return miss;
     }
     let declared = importer.parent().is_some_and(|dir| {
         dir.ancestors().any(|ancestor| {
@@ -389,6 +405,28 @@ fn vite_alias(
             target: alias.target.clone(),
         },
     })
+}
+
+/// The resolution of a specifier that a `paths` pattern or an `imports` key matches and that finds
+/// no file, `target` being the first path it names before probing: skipped as an alias whose
+/// target is missing when no known file is at or below it, else silent.
+fn alias_miss(
+    origin: &str,
+    specifier: &str,
+    target: Option<PathBuf>,
+    files: &Files<'_>,
+) -> Resolution {
+    match target {
+        Some(target) if !has_file_at_or_below(&target, files) => Resolution::SkippedAt {
+            reason: SkipReason::AliasTargetMissing,
+            message: format!(
+                "alias `{specifier}`{origin} points to `{}`, which has no file in the repository",
+                target.display()
+            ),
+            target,
+        },
+        _ => Resolution::Ignored,
+    }
 }
 
 /// Whether a known file, source, excluded or asset, is `path` or lies below it.

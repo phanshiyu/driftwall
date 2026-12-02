@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A tsconfig `paths` pattern or package `imports` key whose target has no file (a build output such as `crates/wasm/pkg/br_wasm.d.ts`) is skipped as `alias-target-missing` and a dependency on the node that owns the target, as a Vite alias is, instead of ending silently.
+
 ## 0.8.0 - 2026-12-02
 
 - `driftwall init --suggest` measures the code against four built-in architectures (`layered`, `hexagonal`, `clean`, `feature-slices`) and ranks them by the lint findings and unplaced files each would leave; `driftwall init --style <id>` writes one as the contract, with only its own arrows, so the gap is the lint backlog. `lint::Repository` reads a repository once for any number of contracts.

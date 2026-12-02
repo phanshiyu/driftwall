@@ -29,8 +29,8 @@ pub enum SkipReason {
     /// An import of an asset or excluded file whose owner is not a node the contract declares, so
     /// it can be no edge. Recorded by the linter, not by import extraction.
     UndeclaredOwner,
-    /// A specifier that a Vite `resolve.alias` entry matches whose target path has no file in the
-    /// repository, typically a build output.
+    /// A specifier that a Vite `resolve.alias` entry, a tsconfig `paths` pattern or a package `imports`
+    /// key matches whose target path has no file in the repository, typically a build output.
     AliasTargetMissing,
     /// A `new URL('<literal>', import.meta.url)` whose target is a directory, missing or outside
     /// the repository.

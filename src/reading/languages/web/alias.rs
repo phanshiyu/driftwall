@@ -168,6 +168,18 @@ impl AliasConfig {
         found
     }
 
+    /// The repository path of the first target of the pattern that matches `specifier`, after
+    /// substitution and before probing. `None` when no pattern matches or it has no usable target.
+    #[must_use]
+    pub fn first_target(&self, specifier: &str) -> Option<PathBuf> {
+        let (pattern, capture) = self.select(specifier)?;
+        let target = pattern
+            .targets
+            .iter()
+            .find_map(|target| target.expand(capture))?;
+        self.candidate(&target).map(|candidate| candidate.path)
+    }
+
     /// Whether a `paths` pattern matches `specifier`, so it is an alias even when no file backs it.
     /// `baseUrl` alone is not an alias.
     #[must_use]

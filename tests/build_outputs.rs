@@ -300,3 +300,149 @@ fn the_text_brief_counts_each_via_as_its_own_property() {
         "{text}"
     );
 }
+
+const PATHS_CONTRACT: &str = "flowchart LR
+  ui
+  bridge
+  wasm
+  bridge --> wasm
+%% map wasm: crates/wasm/
+%% map bridge: web/src/io/bridge/
+%% map ui: web/src/ui/
+";
+
+const PATHS_CODE: &str = "import init, { Engine } from \"#engine\";\nexport { init, Engine };\n";
+
+fn paths_repo(
+    target: &'static str,
+    extra: &[(&'static str, &'static str)],
+) -> Vec<(&'static str, &'static str)> {
+    let mut files = vec![
+        ("architecture.mmd", PATHS_CONTRACT),
+        ("crates/wasm/.gitignore", "pkg/\n"),
+        (
+            "crates/wasm/Cargo.toml",
+            "[package]\nname = \"eng\"\nversion = \"0.0.0\"\n",
+        ),
+        ("crates/wasm/src/lib.rs", "pub fn run() {}\n"),
+        ("web/package.json", "{ \"name\": \"web\" }\n"),
+        ("web/tsconfig.json", target),
+        ("web/src/io/bridge/worker.ts", PATHS_CODE),
+        ("web/src/ui/index.ts", "export const ui = 1;\n"),
+    ];
+    files.extend_from_slice(extra);
+    files
+}
+
+const PATHS_MISSING: &str = "{ \"compilerOptions\": { \"paths\": { \"#engine\": [\"../crates/wasm/pkg/br_wasm.d.ts\"] } } }\n";
+
+#[test]
+fn a_paths_alias_to_a_build_output_is_the_declared_edge() {
+    let dir = repo(&paths_repo(PATHS_MISSING, &[]));
+    let output = run(&dir, &["lint", "--strict", "--format", "text"]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(!text.contains("stale-edge"), "{text}");
+    let sites = sites_of(&brief(&dir), "bridge", "wasm");
+    assert_eq!(sites.len(), 1, "{sites:?}");
+    assert_eq!(sites[0]["via"], "alias-to-build-output");
+    let neighbors = stdout(&run(&dir, &["neighbors", "bridge"]));
+    assert!(!neighbors.contains("blind spots: none"), "{neighbors}");
+    assert!(
+        neighbors.contains(
+            "alias `#engine` (tsconfig `paths`) points to `crates/wasm/pkg/br_wasm.d.ts`, which has no file in the repository"
+        ),
+        "{neighbors}"
+    );
+}
+
+#[test]
+fn another_node_importing_a_paths_alias_to_a_build_output_is_an_undeclared_edge() {
+    let dir = repo(&paths_repo(
+        PATHS_MISSING,
+        &[("web/src/ui/view.ts", PATHS_CODE)],
+    ));
+    let output = run(&dir, &["lint", "--format", "text"]);
+    let text = stdout(&output);
+    assert!(
+        text.contains("error[undeclared-edge]: `ui` imports `wasm`"),
+        "{text}"
+    );
+    assert_eq!(output.status.code(), Some(1), "{text}");
+}
+
+#[test]
+fn a_package_imports_key_to_a_build_output_is_the_declared_edge() {
+    let contract = "flowchart LR
+  ui
+  bridge
+  wasm
+  bridge --> wasm
+%% map wasm: web/pkg/
+%% map bridge: web/src/io/bridge/
+%% map ui: web/src/ui/
+";
+    let files = [
+        ("architecture.mmd", contract),
+        ("web/.gitignore", "pkg/\n"),
+        (
+            "web/package.json",
+            "{ \"name\": \"web\", \"imports\": { \"#engine\": \"./pkg/br_wasm.js\" } }\n",
+        ),
+        ("web/pkg/.keep.txt", ""),
+        ("web/src/io/bridge/worker.ts", PATHS_CODE),
+        ("web/src/ui/index.ts", "export const ui = 1;\n"),
+        ("web/src/ui/view.ts", PATHS_CODE),
+    ];
+    let dir = repo(&files);
+    let text = stdout(&run(&dir, &["lint", "--format", "text"]));
+    assert!(
+        text.contains("error[undeclared-edge]: `ui` imports `wasm`"),
+        "{text}"
+    );
+    assert!(!text.contains("stale-edge"), "{text}");
+    let sites = sites_of(&brief(&dir), "bridge", "wasm");
+    assert_eq!(sites.len(), 1, "{sites:?}");
+    assert_eq!(sites[0]["via"], "alias-to-build-output");
+    let neighbors = stdout(&run(&dir, &["neighbors", "bridge"]));
+    assert!(
+        neighbors.contains(
+            "alias `#engine` (package `imports`) points to `web/pkg/br_wasm.js`, which has no file in the repository"
+        ),
+        "{neighbors}"
+    );
+}
+
+#[test]
+fn a_paths_target_with_known_files_below_it_stays_silent() {
+    let target =
+        "{ \"compilerOptions\": { \"paths\": { \"#engine\": [\"../crates/wasm/src\"] } } }\n";
+    let dir = repo(&paths_repo(target, &[]));
+    let text = stdout(&run(&dir, &["lint", "--format", "text"]));
+    assert!(!text.contains("alias-target-missing"), "{text}");
+    assert!(!text.contains("#engine"), "{text}");
+    let sites = sites_of(&brief(&dir), "bridge", "wasm");
+    assert!(sites.is_empty(), "{sites:?}");
+}
+
+#[test]
+fn the_paths_verdict_does_not_depend_on_the_build_having_run() {
+    let missing = repo(&paths_repo(PATHS_MISSING, &[]));
+    let built = repo(&paths_repo(
+        PATHS_MISSING,
+        &[("crates/wasm/pkg/br_wasm.d.ts", "export class Engine {}\n")],
+    ));
+    for args in [
+        &["lint", "--strict", "--format", "json"][..],
+        &["lint", "--format", "text"],
+        &["brief", "--format", "json"],
+        &["brief"],
+        &["neighbors", "bridge"],
+    ] {
+        assert_eq!(
+            stdout(&run(&missing, args)),
+            stdout(&run(&built, args)),
+            "{args:?}"
+        );
+    }
+}

@@ -123,7 +123,18 @@ fn longest_prefix_pattern_is_the_only_one_tried() {
         &["src/components/b.ts"],
         c,
     );
-    assert_eq!(only_wide, FileImports::default());
+    assert_eq!(targets(&only_wide), Vec::<String>::new());
+    assert_eq!(
+        only_wide
+            .skipped
+            .iter()
+            .map(|skipped| (skipped.reason, skipped.target.clone()))
+            .collect::<Vec<_>>(),
+        [(
+            crate::code::SkipReason::AliasTargetMissing,
+            Some(PathBuf::from("ui/b"))
+        )]
+    );
 }
 
 #[test]
@@ -145,8 +156,26 @@ fn bare_import_uses_base_url_after_paths_fail() {
 }
 
 #[test]
-fn a_matched_pattern_with_no_file_is_ignored_not_unresolved() {
+fn a_matched_pattern_with_no_file_below_its_target_is_skipped_not_unresolved() {
     let c = config("", false, &[("@/*", &["./src/*"])]);
+    let got = run("import a from '@/missing';", &["src/other.ts"], c);
+    assert!(matches!(got.unresolved.as_slice(), []));
+    assert_eq!(got.skipped.len(), 1, "{got:?}");
+    assert_eq!(
+        got.skipped[0].reason,
+        crate::code::SkipReason::AliasTargetMissing
+    );
+    assert_eq!(
+        got.skipped[0].message.as_deref(),
+        Some(
+            "alias `@/missing` (tsconfig `paths`) points to `src/missing`, which has no file in the repository"
+        )
+    );
+}
+
+#[test]
+fn a_matched_pattern_with_known_files_below_its_target_is_ignored() {
+    let c = config("", false, &[("@/*", &["./src"])]);
     let got = run("import a from '@/missing';", &["src/other.ts"], c);
     assert_eq!(got, FileImports::default());
 }

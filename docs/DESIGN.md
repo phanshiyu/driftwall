@@ -1501,8 +1501,11 @@ A specifier is resolved in this order, the first step that applies deciding.
    package use too.
 
 The first of steps 3 to 5 that finds a file wins. A `paths` pattern that matches the specifier and
-finds no file is an alias: it ends the resolution silently unless a Vite alias, a workspace package
-or an `imports` key resolves the specifier.
+finds no file is an alias, treated like a Vite alias whose target has no file (see "Vite aliases"):
+it is skipped as `alias-target-missing` when no known file lies at or below its target, and ends the
+resolution silently otherwise, in both cases unless a Vite alias, a workspace package or an
+`imports` key resolves the specifier. The target is the first candidate of the matching pattern,
+after substitution and before probing.
 
 #### Probing
 
@@ -1598,11 +1601,15 @@ file:
 
 - the alias target exists in the repository when some known file (source, asset or excluded) is at
   or below it. Then the specifier is an alias with no file behind it and ends the resolution
-  silently, as a `paths` pattern does;
+  silently;
 - otherwise the target does not exist (typically a build output that git ignores: `engine/wasm/pkg`
   for `'mrc-wasm'`) and the import is skipped as `alias-target-missing`, never as `undeclared-package`
   and never silently: its message names the alias and the target, ``alias `mrc-wasm` points to
-  `engine/wasm/pkg`, which has no file in the repository``. In a report that knows the owners
+  `engine/wasm/pkg`, which has no file in the repository``. A tsconfig `paths` pattern and a package
+  `imports` key that match and find no file follow the same two bullets, with the target the first
+  candidate of the matching pattern or key before probing; their messages name the origin, ``alias
+  `#engine` (tsconfig `paths`) points to `crates/wasm/pkg/br_wasm.d.ts`, which has no file in the
+  repository`` and ``alias `#engine` (package `imports`) points to ..``. In a report that knows the owners
   (`lint`, `brief`, `neighbors`) the message ends with ``; the target lies in the directory of node
   `engine-wasm` `` when a tag covers the directory the target is in (the nearest `.arch` above it).
 
@@ -1669,8 +1676,8 @@ dependency. Resolution takes the subpath of the specifier, `.` for none and `./u
 5. Otherwise the specifier is skipped as `workspace-entry-missing`, with a message that names the
    package and its directory and says to map the build output with `outDir` and `rootDir`: the package
    is a repository member whose entry no known file satisfies, so the import is a blind spot of the
-   importer's node, never silent. (Package `imports` keys are unchanged: one that finds no file
-   still ignores the specifier.)
+   importer's node, never silent. (A package `imports` key that finds no file is not this
+   case: see "Package `imports`".)
 
 A dependency written as a link names a package by another key. In any of `dependencies`,
 `devDependencies`, `peerDependencies` and `optionalDependencies` of a `package.json` (the nearest
@@ -1705,8 +1712,10 @@ A specifier that starts with `#` is looked up in the `imports` field of the near
 or above the importer that has an `imports` object. Its keys start with `#`; the matching rules, the
 `*` patterns, conditions and the probing of targets are those of `exports` above, and targets are
 relative to the directory of that `package.json`. A target that does not start with `./` names a
-package, not a repository file, and yields nothing. A key that matches and finds no file ignores the
-specifier. A specifier that no key matches, or one with no `imports` field to look in, goes on to the
+package, not a repository file, and yields nothing. A key that matches and finds no file is treated like a Vite alias whose target has no
+file (see "Vite aliases"): the target is its first candidate before probing, and the specifier is
+skipped as `alias-target-missing` (message ``alias `#engine` (package `imports`) points to ..``)
+when no known file lies at or below it, silent otherwise. A specifier that no key matches, or one with no `imports` field to look in, goes on to the
 package check.
 
 #### Packages
@@ -2676,7 +2685,7 @@ a location, the specifier as written and a typed reason (kebab-case in serializa
 | `dynamic-specifier` | a shell `source` or `.` whose path has no value, see "Shell resolution"; `import(expr)` or `require(expr)`, or `new URL(expr, import.meta.url)`, whose argument is not a string literal or a template without substitutions, and the JavaScript forms driftwall does not follow, with a message saying which: `import.meta.glob(..)` and `globEager`, `require.resolve(..)`, `createRequire(..)(..)`, and a variable set to `require` or to `createRequire(..)` (calls through it are not followed; a `const require = createRequire(..)` is followed as `require`); Python `importlib.import_module(..)`, `__import__(..)` and `runpy.run_module(..)` whose first argument is not a plain string literal, or whose relative literal has no usable package, every `runpy.run_path(..)`, and a Python file loader whose path is not a literal naming a known file (see "Python resolution") |
 | `embed-non-source` | a Rust embed whose target is neither a known source file nor an asset a tag covers |
 | `unreachable-module` | a Python absolute import that no import root resolves, whose top-level name matches a first-party module or package elsewhere in the repository (see "Python resolution") |
-| `alias-target-missing` | a TypeScript or JavaScript specifier that a Vite `resolve.alias` entry matches whose target path has no file in the repository (see "Vite aliases") |
+| `alias-target-missing` | a TypeScript or JavaScript specifier that a Vite `resolve.alias` entry, a tsconfig `paths` pattern or a package `imports` key matches whose target path has no file in the repository (see "Vite aliases") |
 | `undeclared-owner` | an import of an asset or an excluded file whose owner is not a declared node, recorded by `lint` rather than by import extraction (see "Asset files" and "Excluded files") |
 | `unresolved-root-path` | a root-absolute `src`, `href` or import specifier of an HTML file that finds no file below its Vite root (see "Svelte and HTML") |
 | `file-reference-missing` | a `new URL('<literal>', import.meta.url)` whose target is a directory, missing or outside the repository (see "File references") |
@@ -2691,7 +2700,7 @@ skipped reason, and no census count. It is checked last, so an alias, a workspac
 `paths` pattern with that name still resolves first.
 
 For `undeclared-package`, a specifier that a `paths` pattern matches is an alias and never skipped,
-even when no file backs it (that stays silent, as before). `baseUrl` alone is not an alias: a bare
+even when no file backs it (it is `alias-target-missing`, or silent when known files lie below its target). `baseUrl` alone is not an alias: a bare
 specifier it cannot resolve falls through to the package check. A builtin is a `node:` specifier or
 one whose first path segment is a Node builtin module name (`fs`, `path`, `fs/promises`, ..). A
 declared dependency is a name listed in `dependencies`, `devDependencies`, `peerDependencies` or
