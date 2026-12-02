@@ -9,5 +9,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked --quiet
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --quiet
 node --test src/studio/ui/test/*.test.js
+# why: CI runs the UI tests on the runners' Node 22, whose EventTarget differs from newer Node; a
+# local newer Node once passed a test that failed in CI.
+npx --yes --prefer-offline node@22 --test src/studio/ui/test/*.test.js
 cargo run --locked --quiet -- lint . --strict
 echo "gate: PASS"

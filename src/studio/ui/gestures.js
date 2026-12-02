@@ -4,6 +4,10 @@
 
 import { pinchView } from "./geom.js";
 
+// why: Node 22's EventTarget keeps a listener added with capture `true` when it is removed with `true`;
+// the options object is removed correctly everywhere.
+const CAPTURE = { capture: true };
+
 /**
  * Follows a mouse or pen drag that started with `e` on `surface`: `move(ev, start)` for each step
  * once it passed `threshold` px, then `up(ev, moved, ok)` once. `ok` is false when the pointer was
@@ -20,7 +24,7 @@ export function followDrag(surface, e, { move, up, threshold = 4 }, keys = globa
     surface.removeEventListener("pointermove", onMove);
     surface.removeEventListener("pointerup", onUp);
     surface.removeEventListener("pointercancel", onUp);
-    keys.removeEventListener("keydown", onKey, true);
+    keys.removeEventListener("keydown", onKey, CAPTURE);
     up?.(ev, moved, ok);
   };
   const onMove = (ev) => {
@@ -38,7 +42,7 @@ export function followDrag(surface, e, { move, up, threshold = 4 }, keys = globa
   surface.addEventListener("pointermove", onMove);
   surface.addEventListener("pointerup", onUp);
   surface.addEventListener("pointercancel", onUp);
-  keys.addEventListener("keydown", onKey, true);
+  keys.addEventListener("keydown", onKey, CAPTURE);
 }
 
 const SLOP = 8;
