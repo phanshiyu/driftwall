@@ -192,6 +192,9 @@ pub struct Drawing {
 /// How many times the orders of the columns are improved.
 const SWEEPS: usize = 4;
 
+/// How many times the rows are moved sideways towards the neighbours of their items.
+const PULLS: usize = 2;
+
 /// A contract placed: the tree, the arrows between what is drawn, and the geometry of every item.
 struct Arranged {
     tree: tree::Tree,
@@ -219,6 +222,9 @@ fn arrange(
     for _ in 0..SWEEPS {
         place::reorder(&tree, &mut levels, &links, &placed);
         placed = place::place(&tree, &levels, &intrinsic);
+    }
+    for _ in 0..PULLS {
+        placed = place::place_pulled(&tree, &levels, &intrinsic, &links, &placed);
     }
     Arranged {
         tree,

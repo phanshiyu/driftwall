@@ -13,7 +13,7 @@ use std::collections::BinaryHeap;
 /// Cost of one bend, in px of length.
 const BEND: f64 = 40.0;
 /// Cost of crossing an arrow to another target, in px of length.
-const CROSSING: f64 = 25.0;
+const CROSSING: f64 = 60.0;
 /// What a px costs along a segment an arrow to the same target already uses.
 const SAME_TARGET: f64 = 0.3;
 /// What a px costs along a segment an arrow to another target already uses.

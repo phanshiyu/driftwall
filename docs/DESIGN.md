@@ -3603,12 +3603,19 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   the top, shared at the bottom). Declared edges between two items are soft constraints, ranked by
   longest path from source to target; a constraint that would close a cycle is dropped, hard ones
   first, the rest in id order. An item nothing constrains is in the first band.
-- Rows. The items of a band, and the children of a boundary, are laid out in rows that wrap. They
-  are ordered by dependency first (a source before its target, by the same longest-path rank), then
-  by the barycentre of their neighbours' horizontal positions for 4 sweeps, then by id. A row wraps
-  at 1100 px at the top level, and a boundary wraps its rows at 1300 px shrunk by 15 % for each level
-  of nesting, never below 360 px. A boundary whose children no edge touches, and that has more than
-  four of them, lays them out as a grid of ceil(sqrt(n)) columns.
+- Rows. The items of a band, and the children of a boundary, are laid out in rows. Siblings are
+  ranked by the longest path over the declared edges among them (an edge is lifted to the siblings
+  that hold its ends, an edge into or out of the group is ignored, and test and type edges count as
+  any other; a constraint that would close a cycle is dropped, the `%% order` ones first, the rest in
+  id order). Each rank is its own row, rank 0 on top, and a row that is too wide wraps: only a
+  dropped cycle constraint leaves two siblings with an arrow in one row. Within a rank the items
+  are ordered by the barycentre of their neighbours' horizontal positions for 4 sweeps, then by id.
+  A row wraps at 1100 px at the top level, and a boundary wraps its rows at 1300 px shrunk by 15 %
+  for each level of nesting, never below 360 px. A boundary whose children no edge touches, and that
+  has more than four of them, lays them out as a grid of ceil(sqrt(n)) columns. After the orders are
+  fixed, a row narrower than its boundary's content is moved sideways, twice, as far as that room
+  allows towards the mean horizontal middle of the neighbours of its items: those among its siblings
+  if it has any, else those outside its boundary. A row with none is centred.
 - Size. A boundary is sized from its children, with padding and a title band. A boundary in the
   `--depth N` set is one box of node size: every arrow into or out of what is inside ends on the box,
   parallel arrows merge into one, and their counts add up. An arrow between a boundary and what it
@@ -3616,7 +3623,9 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
 - Arrows. An arrow is a path of horizontal and vertical segments with a rounded corner at each bend.
   It leaves the bottom of its source and enters the top of its target when the target is in a lower
   row or band, the other way round for a higher one, goes across from side to side between two
-  neighbours of a row, and runs under both when they are in one row and not neighbours. All the
+  neighbours of a row, and runs under both when they are in one row and not neighbours. Two siblings
+  with an arrow between them are in different rows unless a dropped cycle constraint put them in
+  one, so an arrow between siblings points down. All the
   arrows that enter a box by one side share one port, so they share their last segment, and the
   ports where arrows leave are spread along the side in the order of the other ends. A boundary
   edge ends on the boundary's border.
@@ -3626,10 +3635,11 @@ horizontal bands; and every arrow kind, by its stroke and not by a label.
   where the ports of the first row stand) is an obstacle for every arrow except one that ends on that
   boundary, and the lanes of "after routing" never move a segment into one. An arrow with no route
   that respects the titles is routed again with titles ignored, and only then takes the plain path.
-  A count label sits half way along its arrow, or at the nearest point along it that is not inside
-  an inflated obstacle. The router is A* on
+  A count label sits half way along its arrow, or at the nearest point along it, within 120 px, that
+  is not inside an inflated obstacle and does not touch the count of an arrow routed before it,
+  else at the nearest that is not inside an inflated obstacle. The router is A* on
   the grid lines through the obstacles' sides, the ports and the middle of wide gaps, with a cost of
-  the length plus 40 px a bend plus 25 px a crossing of an arrow to another target. A segment an
+  the length plus 40 px a bend plus 60 px a crossing of an arrow to another target. A segment an
   arrow to the same target already runs along costs 0.3 of its length and one used by an arrow to
   another target 1.3, so arrows to one target form a trunk. Arrows are routed in the order of their
   target and source ids. After routing, overlapping segments on one line that go to different

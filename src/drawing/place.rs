@@ -166,10 +166,84 @@ struct Placer<'a> {
     rel: Vec<(f64, f64)>,
     geo: Vec<Geo>,
     bands: Vec<Band>,
+    /// The first placement and where the arrows pull each box to, for a second placement.
+    pulled: Option<Pulled<'a>>,
 }
 
-/// Lays everything out for the orders in `levels`.
+/// What a second placement reads: the first placement, and the horizontal middle each item is
+/// drawn towards.
+#[derive(Clone, Copy)]
+struct Pulled<'a> {
+    before: &'a Placed,
+    towards: &'a [Option<f64>],
+}
+
+/// Lays everything out for the orders in `levels`, every row centred.
 pub fn place(tree: &Tree, levels: &Levels, intrinsic: &[Intrinsic]) -> Placed {
+    place_with(tree, levels, intrinsic, None)
+}
+
+/// Lays everything out again for `before`, each row moved sideways, within the room its boundary
+/// leaves, to the mean horizontal middle of the neighbours of its items.
+pub fn place_pulled(
+    tree: &Tree,
+    levels: &Levels,
+    intrinsic: &[Intrinsic],
+    links: &[Link],
+    before: &Placed,
+) -> Placed {
+    let towards = pulls(tree, links, before);
+    place_with(
+        tree,
+        levels,
+        intrinsic,
+        Some(Pulled {
+            before,
+            towards: &towards,
+        }),
+    )
+}
+
+/// For every item, the mean horizontal middle in `placed` of the neighbours its arrows reach: those
+/// among its siblings if it has any, else those outside the boundary around it.
+fn pulls(tree: &Tree, links: &[Link], placed: &Placed) -> Vec<Option<f64>> {
+    let mut among = vec![(0.0, 0usize); tree.items.len()];
+    let mut beyond = vec![(0.0, 0usize); tree.items.len()];
+    for link in links {
+        for (near, far) in [(link.from, link.to), (link.to, link.from)] {
+            let mut cursor = Some(near);
+            while let Some(child) = cursor {
+                let parent = tree.parent(child);
+                let sibling = tree.under(far, parent);
+                if sibling != Some(child) {
+                    let sums = if sibling.is_some() {
+                        &mut among
+                    } else {
+                        &mut beyond
+                    };
+                    sums[child].0 += placed.geo[far].mid_x();
+                    sums[child].1 += 1;
+                }
+                cursor = parent;
+            }
+        }
+    }
+    among
+        .into_iter()
+        .zip(beyond)
+        .map(|(near, far)| {
+            let (sum, n) = if near.1 > 0 { near } else { far };
+            (n > 0).then(|| sum / num(n))
+        })
+        .collect()
+}
+
+fn place_with(
+    tree: &Tree,
+    levels: &Levels,
+    intrinsic: &[Intrinsic],
+    pulled: Option<Pulled<'_>>,
+) -> Placed {
     let count = tree.items.len();
     let mut placer = Placer {
         tree,
@@ -179,6 +253,7 @@ pub fn place(tree: &Tree, levels: &Levels, intrinsic: &[Intrinsic]) -> Placed {
         rel: vec![(0.0, 0.0); count],
         geo: vec![Geo::default(); count],
         bands: Vec::new(),
+        pulled,
     };
     let (w, h) = placer.measure_root();
     placer.assign(None, MARGIN, MARGIN + BAND_PAD);
@@ -209,7 +284,7 @@ impl Placer<'_> {
         let total = plans.iter().map(|plan| plan.2).fold(0.0, f64::max);
         let mut y = 0.0;
         for (items, rows, _, h) in plans {
-            self.place_rows(&rows, (total, GAP_ROOT), (0.0, y));
+            self.place_rows(&rows, (total, GAP_ROOT), (0.0, y), MARGIN);
             self.bands.push(Band {
                 items,
                 y: y - BAND_PAD,
@@ -263,19 +338,53 @@ impl Placer<'_> {
         (width, heights + ROW_GAP * num(rows.len().saturating_sub(1)))
     }
 
+    /// How far from the left of its room a row starts: half the slack, or as near as the slack
+    /// allows to where the neighbours of its items would have it.
+    fn row_left(&self, row: &[usize], gap: f64, base: f64, slack: f64) -> f64 {
+        let centred = (slack / 2.0).floor();
+        let Some(pulled) = self.pulled else {
+            return centred;
+        };
+        let mut offset = 0.0;
+        let mut wants = Vec::new();
+        for at in row {
+            let w = self.size[*at].0;
+            if let Some(Some(x)) = pulled.towards.get(*at) {
+                wants.push(x - base - offset - w / 2.0);
+            }
+            offset += w + gap;
+        }
+        if wants.is_empty() || slack <= 0.0 {
+            return centred;
+        }
+        (wants.iter().sum::<f64>() / num(wants.len()))
+            .clamp(0.0, slack)
+            .floor()
+    }
+
     fn row_size(&self, row: &[usize], gap: f64) -> (f64, f64) {
         let width: f64 = row.iter().map(|at| self.size[*at].0).sum();
         let height = row.iter().map(|at| self.size[*at].1).fold(0.0, f64::max);
         (gap * num(row.len().saturating_sub(1)) + width, height)
     }
 
-    /// Sets where each item of the rows sits: rows centred in `total.0`, boxes centred in their row.
-    fn place_rows(&mut self, rows: &[Vec<usize>], total: (f64, f64), origin: (f64, f64)) {
+    /// Sets where each item of the rows sits: rows in `total.0`, boxes centred in their row. A row
+    /// is centred, or with a second placement moved towards its items' neighbours, `base` being the
+    /// absolute left of the rows' area in the first placement.
+    fn place_rows(
+        &mut self,
+        rows: &[Vec<usize>],
+        total: (f64, f64),
+        origin: (f64, f64),
+        base: f64,
+    ) {
         let (total_w, gap) = total;
         let mut y = origin.1;
         for row in rows {
             let (row_w, row_h) = self.row_size(row, gap);
-            let mut x = origin.0 + ((total_w - row_w) / 2.0).floor();
+            let slack = total_w - row_w;
+            let left = self.row_left(row, gap, base, slack);
+            let mut x = origin.0 + left;
             for at in row {
                 let (w, h) = self.size[*at];
                 self.rel[*at] = (x, y + ((row_h - h) / 2.0).floor());
@@ -304,11 +413,16 @@ impl Placer<'_> {
         }
         let depth = i32::try_from(self.tree.items[at].depth).unwrap_or(1);
         let max = (INNER_MAX * SHRINK.powi(depth - 1)).max(LEAST_MAX);
-        let rows = self.wrap(&sequence, max, GAP_INNER, level.grid);
+        let rows: Vec<Vec<usize>> = level
+            .groups
+            .iter()
+            .flat_map(|group| self.wrap(group, max, GAP_INNER, level.grid))
+            .collect();
         let (w, h) = self.extent(&rows, GAP_INNER);
         let origin = (PAD, title_h + TITLE_PAD_Y);
         let content_w = w.max(title_w - 2.0 * PAD);
-        self.place_rows(&rows, (content_w, GAP_INNER), origin);
+        let base = self.pulled.map_or(0.0, |p| p.before.geo[at].x + PAD);
+        self.place_rows(&rows, (content_w, GAP_INNER), origin, base);
         self.size[at] = (content_w + 2.0 * PAD, title_h + TITLE_PAD_Y + h + PAD);
     }
 

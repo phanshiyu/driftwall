@@ -10,6 +10,7 @@
 
 ### Changed
 
+- `render --format svg` and the studio lay the siblings of a boundary out one rank per row (an arrow between siblings points down), move a row sideways towards the neighbours of its items, take a crossing of arrows to different targets to cost more, and spread count labels so none touches another.
 - `render --format svg` and the studio route no arrow across the title text of a boundary it does not end on, and a count label moves along its arrow off a box it would sit on.
 - `render --format svg` takes `--short-labels`: every label is cut before its first `:` before the layout, so long `id: description` labels no longer widen the boxes.
 - A name with `::`, a `node:` builtin with a subpath or a scoped npm package with a subpath in a `%% packages` or `%% forbid-packages` line is a contract error (it never matched anything); DESIGN says a rule matches a package, never an item of it.

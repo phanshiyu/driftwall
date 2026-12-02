@@ -32,6 +32,12 @@ const MAX_GROWTH: f64 = 3.0;
 
 /// How far along a path the search for a free spot for a label moves at a time.
 const LABEL_STEP: f64 = 4.0;
+/// Width of one digit of a count label, the height of the label and the air kept around it.
+const LABEL_GLYPH: f64 = 7.0;
+const LABEL_HEIGHT: f64 = 12.0;
+const LABEL_AIR: f64 = 1.0;
+/// How far from the middle of its arrow a count may move to clear the counts already placed.
+const LABEL_ROOM: f64 = 120.0;
 
 /// More arrows than this and the router stops looking for the best route of each.
 const BIG_DRAWING: usize = 600;
@@ -356,11 +362,12 @@ pub fn route(
         }
     }
     nudge(links, &veils, &mut paths);
-    links
-        .iter()
-        .zip(paths)
-        .map(|(link, path)| edge(tree, link, &path, &obstacles))
-        .collect()
+    let mut taken: Vec<Rect> = Vec::new();
+    let mut drawn = Vec::with_capacity(links.len());
+    for (link, path) in links.iter().zip(paths) {
+        drawn.push(edge(tree, link, &path, &obstacles, &mut taken));
+    }
+    drawn
 }
 
 /// The path without repeated points and without the points in the middle of a straight run.
@@ -528,8 +535,14 @@ fn lanes(links: &[Link], cluster: &[&Run], shifts: &mut Vec<(usize, usize, bool,
     }
 }
 
-fn edge(tree: &Tree, link: &Link, path: &[(f64, f64)], obstacles: &[Rect]) -> DrawnEdge {
-    let (x, y) = label_point(path, obstacles);
+fn edge(
+    tree: &Tree,
+    link: &Link,
+    path: &[(f64, f64)],
+    obstacles: &[Rect],
+    taken: &mut Vec<Rect>,
+) -> DrawnEdge {
+    let (x, y) = label_point(path, obstacles, link.count, taken);
     DrawnEdge {
         from: tree.id(link.from).to_owned(),
         to: tree.id(link.to).to_owned(),
@@ -558,8 +571,14 @@ fn length(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 /// Where the label goes: half way along the path, or the nearest point to it along the path that is
 /// not inside an inflated obstacle, since a lane can leave a run closer to a box than the label is
-/// wide.
-fn label_point(path: &[(f64, f64)], obstacles: &[Rect]) -> (f64, f64) {
+/// wide. A label that shows a count also keeps off the counts of the arrows before it, within
+/// `LABEL_ROOM` of the middle, so the counts on a shared corridor do not pile up.
+fn label_point(
+    path: &[(f64, f64)],
+    obstacles: &[Rect],
+    count: usize,
+    taken: &mut Vec<Rect>,
+) -> (f64, f64) {
     let total: f64 = path
         .windows(2)
         .filter_map(|p| Some(length(*p.first()?, *p.get(1)?)))
@@ -570,17 +589,42 @@ fn label_point(path: &[(f64, f64)], obstacles: &[Rect]) -> (f64, f64) {
         })
     };
     let half = total / 2.0;
-    for away in std::iter::successors(Some(0.0), |away| Some(away + LABEL_STEP))
-        .take_while(|away| *away <= half)
-    {
-        for sign in [1.0, -1.0] {
-            let at = along(path, total / 2.0 + sign * away);
-            if free(at) {
-                return at;
-            }
-        }
+    let shown = count > 1;
+    let digits = num(count.to_string().len());
+    let (rx, ry) = (
+        LABEL_GLYPH * digits / 2.0 + LABEL_AIR,
+        LABEL_HEIGHT / 2.0 + LABEL_AIR,
+    );
+    let steps = || {
+        std::iter::successors(Some(0.0), |away| Some(away + LABEL_STEP))
+            .take_while(|away| *away <= half)
+    };
+    let clear = |at: (f64, f64), taken: &[Rect]| {
+        !taken
+            .iter()
+            .any(|o| at.0 + rx > o.l && at.0 - rx < o.r && at.1 + ry > o.t && at.1 - ry < o.b)
+    };
+    let apart = shown.then(|| {
+        steps()
+            .take_while(|away| *away <= LABEL_ROOM)
+            .flat_map(|away| [1.0, -1.0].map(|sign| along(path, half + sign * away)))
+            .find(|at| free(*at) && clear(*at, taken))
+    });
+    let found = apart.flatten().or_else(|| {
+        steps()
+            .flat_map(|away| [1.0, -1.0].map(|sign| along(path, half + sign * away)))
+            .find(|at| free(*at))
+    });
+    let at = found.unwrap_or_else(|| halfway(path));
+    if shown {
+        taken.push(Rect {
+            l: at.0 - rx,
+            t: at.1 - ry,
+            r: at.0 + rx,
+            b: at.1 + ry,
+        });
     }
-    halfway(path)
+    at
 }
 
 /// The point `distance` along the path.

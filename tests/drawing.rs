@@ -610,7 +610,8 @@ fn the_own_contract_is_neither_a_strip_nor_a_tower() {
     let ratio = drawing.width / drawing.height;
     assert!(drawing.width <= 1800.0, "{}", drawing.width);
     assert!(
-        (0.9..=2.2).contains(&ratio),
+        // why: each rank of siblings is its own row, so a contract of chains is taller than wide.
+        (0.75..=2.2).contains(&ratio),
         "{} x {}",
         drawing.width,
         drawing.height
@@ -640,4 +641,143 @@ fn two_edges_to_one_target_from_one_band_share_their_final_segment() {
         "{a:?} {b:?}: the last segments are on one line"
     );
     assert!((ends[0].1.x - a.x).abs() < EPS && (ends[1].1.x - b.x).abs() < EPS);
+}
+
+#[test]
+fn a_chain_of_siblings_is_three_rows_and_no_arrow_enters_from_below() {
+    let drawing = draw(
+        "flowchart LR
+  subgraph g[\"G\"]
+    a
+    b
+    c
+  end
+  a --> b
+  b --> c
+",
+    );
+    let at = |id: &str| drawing.nodes.iter().find(|n| n.id == id).unwrap();
+    let (a, b, c) = (at("a"), at("b"), at("c"));
+    assert!(a.y + a.h < b.y && b.y + b.h < c.y);
+    for edge in &drawing.edges {
+        let n = edge.points.len();
+        assert!(
+            edge.points[n - 1].y > edge.points[n - 2].y,
+            "{} to {} enters from below",
+            edge.from,
+            edge.to
+        );
+    }
+}
+
+#[test]
+fn a_row_sits_nearer_its_neighbour_than_the_middle_of_its_boundary() {
+    let drawing = draw(
+        "flowchart LR
+  subgraph g[\"G\"]
+    a
+    b
+    c
+    e
+    d
+  end
+  a --> d
+",
+    );
+    let at = |id: &str| drawing.nodes.iter().find(|n| n.id == id).unwrap();
+    let (a, d) = (at("a"), at("d"));
+    let g = drawing.containers.iter().find(|c| c.id == "g").unwrap();
+    let middle = g.x + g.w / 2.0;
+    let mid = |n: &driftwall::drawing::NodeBox| n.x + n.w / 2.0;
+    assert!(
+        (mid(d) - mid(a)).abs() < (middle - mid(a)).abs(),
+        "d at {} a at {} middle {middle}",
+        mid(d),
+        mid(a)
+    );
+}
+
+#[test]
+fn no_two_count_labels_overlap() {
+    let contract = parse(OWN);
+    let edges: Vec<(String, String)> = contract
+        .edges
+        .keys()
+        .map(|edge| (edge.from.to_string(), edge.to.to_string()))
+        .collect();
+    let sites: Vec<(&str, &str, &str, usize)> = edges
+        .iter()
+        .enumerate()
+        .map(|(at, (from, to))| (from.as_str(), to.as_str(), "ok", 2 + at % 90))
+        .collect();
+    let drawing = layout(
+        &contract,
+        &DrawOptions {
+            collapsed: collapsed(&[]),
+            overlay: Some(overlay(&sites)),
+        },
+    );
+    let boxes: Vec<(f64, f64, f64)> = drawing
+        .edges
+        .iter()
+        .filter(|e| e.count > 1)
+        .map(|e| (e.label.x, e.label.y, 7.0 * f64::from(e.count.ilog10() + 1)))
+        .collect();
+    assert!(boxes.len() > 30);
+    for (at, a) in boxes.iter().enumerate() {
+        for b in boxes.iter().skip(at + 1) {
+            let apart = (a.0 - b.0).abs() >= f64::midpoint(a.2, b.2) || (a.1 - b.1).abs() >= 12.0;
+            assert!(apart, "{a:?} overlaps {b:?}");
+        }
+    }
+}
+
+#[test]
+fn a_contract_with_no_sibling_edges_keeps_its_boxes() {
+    let drawing = draw(
+        "flowchart LR
+  subgraph g[\"G\"]
+    a1
+    a2
+    a3
+    a4
+    a5
+    a6
+    a7
+  end
+  subgraph h[\"H\"]
+    b1
+    b2
+  end
+  solo
+  other[\"other: a longer label\"]
+",
+    );
+    let mut boxes: Vec<String> = drawing
+        .containers
+        .iter()
+        .map(|c| (c.x, c.y, c.w, c.h))
+        .chain(drawing.nodes.iter().map(|n| (n.x, n.y, n.w, n.h)))
+        .map(|(x, y, w, h)| format!("{x} {y} {w} {h}"))
+        .collect();
+    boxes.sort_unstable();
+    let mut before: Vec<String> = [
+        "24 48 316 239",
+        "38 78 72 33",
+        "38 159 72 33",
+        "146 78 72 33",
+        "146 159 72 33",
+        "146 240 72 33",
+        "254 78 72 33",
+        "254 159 72 33",
+        "388 129 208 77",
+        "402 159 72 33",
+        "510 159 72 33",
+        "644 151 139 33",
+        "831 151 72 33",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    before.sort_unstable();
+    assert_eq!(boxes, before);
 }
