@@ -1,5 +1,7 @@
 [advisories]
 version = 2
+# A release its authors withdrew fails the check too.
+yanked = "deny"
 
 [licenses]
 version = 2

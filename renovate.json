@@ -3,6 +3,15 @@
   "extends": ["config:best-practices", ":semanticCommitsDisabled"],
   "schedule": ["before 6am on monday"],
   "timezone": "Asia/Singapore",
+  "description": ["Nothing younger than 7 days, unless it closes a known hole"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null
+  },
+  "osvVulnerabilityAlerts": true,
   "prConcurrentLimit": 4,
   "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on the first day of the month"] },
   "packageRules": [
@@ -14,7 +23,7 @@
     },
     {
       "description": "GitHub Actions stay SHA-pinned; group their updates",
-      "matchManagers": ["github-actions"],
+      "matchManagers": ["github-actions", "custom.regex"],
       "groupName": "github actions"
     },
     {
@@ -22,6 +31,23 @@
       "matchUpdateTypes": ["minor", "patch"],
       "matchDepTypes": ["dev-dependencies", "dev"],
       "automerge": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The commits dist writes into release.yml",
+      "managerFilePatterns": ["/^dist-workspace\\.toml$/"],
+      "matchStrings": ["\"(?<depName>actions/[^\"]+)\" = \"(?<currentDigest>[0-9a-f]{40})\" # (?<currentValue>v\\S+)"],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The npm that publishes the package",
+      "managerFilePatterns": ["/^\\.github/workflows/publish-npm\\.yml$/"],
+      "matchStrings": ["npm install --global --ignore-scripts (?<depName>npm)@(?<currentValue>\\S+)"],
+      "datasourceTemplate": "npm"
     }
   ]
 }

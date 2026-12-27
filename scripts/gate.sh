@@ -5,6 +5,7 @@ cd "$(git rev-parse --show-toplevel)"
 # inherit them and write to this repository (it once set core.bare=true). Tests get a clean env.
 while IFS= read -r name; do unset "$name"; done < <(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 cargo fmt --check
+python3 scripts/check-cargo-rules.py
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked --quiet
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --quiet

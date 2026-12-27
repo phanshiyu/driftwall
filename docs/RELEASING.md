@@ -28,3 +28,7 @@ Windows is not a release target yet: path handling has only been exercised on Un
 One line is then fixed by hand: dist 0.34 renders the local publish job as
 `uses: $/.github/workflows/publish-npm.yml`; change `$/` to `./`. `tests/release.rs` fails until
 you do, and `allow-dirty = ["ci"]` lets dist accept the edit.
+
+Every action is pinned to a commit. dist reads the ones in `release.yml` from
+`[dist.github-action-commits]` in `dist-workspace.toml`, but leaves out the version comment (`# v6`)
+that Renovate reads. Put the comments back by hand; `tests/release.rs` fails until you do.

@@ -29,8 +29,8 @@ jobs:
         with:
           node-version: '24.x'
           registry-url: 'https://registry.npmjs.org'
-      # Trusted publishing needs npm 11.5.1 or later.
-      - run: npm install --global npm@latest
+      # Trusted publishing needs npm 11.5.1 or later. An exact version, because this job can publish.
+      - run: npm install --global --ignore-scripts npm@12.2.3
       - run: |
           for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith("-npm-package.tar.gz")] | any)'); do
             pkg=$(echo "$release" | jq '.artifacts[] | select(endswith("-npm-package.tar.gz"))' --raw-output)
